@@ -5,6 +5,8 @@ const nextConfig: NextConfig = {
   // argon2 yerel (native) modül; paketlenmeden Node'dan yüklenir.
   serverExternalPackages: ["@node-rs/argon2", "pg"],
   poweredByHeader: false,
+  // Yalnız dev: LAN'daki telefondan erişim.
+  allowedDevOrigins: ["192.168.0.105", "192.168.*.*"],
 };
 
 export default nextConfig;

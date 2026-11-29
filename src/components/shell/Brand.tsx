@@ -14,7 +14,7 @@ export function Mark({ size = 40 }: { size?: number }) {
 /** İşaret + ALLSPARK + BETA etiketi. Başlıkta dar ekranda yalnız işaret ve BETA görünür. */
 export function Brand({ href = "/" }: { href?: string }) {
   return (
-    <Link href={href} className="brand" aria-label="AllSpark, ana sayfa">
+    <Link prefetch={false} href={href} className="brand" aria-label="AllSpark, ana sayfa">
       <Mark size={36} />
       <span className="wordmark" aria-hidden="true">
         ALLSPARK
