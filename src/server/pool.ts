@@ -115,6 +115,13 @@ export async function requestTicket(db: DB, actor: Actor | null, now: Date = new
       takeableCondition(),
       ownAreas.length ? notInArray(tickets.areaId, ownAreas) : undefined,
       rejectedIds.length ? notInArray(tickets.id, rejectedIds) : undefined,
+      // Aynı karttan kişinin üstünde ya da teslim ettiği ticket varsa diğer kopyalar ona düşmez.
+      sql`not exists (
+        select 1 from tickets sib
+        where sib.roadmap_step_id = ${tickets.roadmapStepId}
+          and sib.assignee_id = ${a.id}
+          and sib.status::text in ('offered','taken','extension_pending','withdrawal_pending','submitted','evaluated')
+      )`,
     ];
     const [candidate] = await tx
       .select({ ticket: tickets, areaName: areas.name })

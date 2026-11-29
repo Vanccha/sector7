@@ -8,7 +8,7 @@ import {
   deleteGoal,
   deleteStep,
   getAreaPlan,
-  reorderSteps,
+  moveStep,
   returnRoadmap,
   submitRoadmap,
   updateGoal,
@@ -212,9 +212,9 @@ describe("yeniden onay kuralı", () => {
     expect(await auditRows("roadmap.resubmit", roadmap.id)).toHaveLength(1);
   });
 
-  it("sıralama yeniden onaya düşürür", async () => {
+  it("taşıma yeniden onaya düşürür", async () => {
     const { m, roadmap, steps } = await approved();
-    await reorderSteps(db, m.actor, { roadmapId: roadmap.id, stepIds: [steps[2]!.id, steps[0]!.id, steps[1]!.id] });
+    await moveStep(db, m.actor, { stepId: steps[2]!.id, row: 0, lane: 0 });
     expect((await getRoadmap(roadmap.id)).status).toBe("submitted");
     expect(await auditRows("roadmap.resubmit", roadmap.id)).toHaveLength(1);
   });
@@ -241,7 +241,7 @@ describe("yeniden onay kuralı", () => {
 describe("basamak silme ve sıralama", () => {
   beforeEach(resetDb);
 
-  it("basamaktan ticket oluşturulmuşsa deleteStep INVALID_STATE", async () => {
+  it("başlamış ticket'ı olan kart silinemez (INVALID_STATE); başlamamışsa silinir ve ticket iptal olur", async () => {
     const sprint = await makeActiveSprint();
     const m = await makeManagerActor();
     const { steps } = await setupApprovedRoadmap({ areaId: m.area.id, sprintId: sprint.id });
@@ -250,13 +250,15 @@ describe("basamak silme ve sıralama", () => {
       sprintId: sprint.id,
       createdById: m.user.id,
       roadmapStepId: steps[0]!.id,
+      status: "taken",
     });
     await expectCode(deleteStep(db, m.actor, { stepId: steps[0]!.id }), "INVALID_STATE");
+    expect(await db.select().from(roadmapSteps).where(eq(roadmapSteps.id, steps[0]!.id))).toHaveLength(1);
     await deleteStep(db, m.actor, { stepId: steps[1]!.id });
     expect(await db.select().from(roadmapSteps).where(eq(roadmapSteps.id, steps[1]!.id))).toHaveLength(0);
   });
 
-  it("reorderSteps eksik/fazla/tekrarlı id ile reddedilir; doğru kümeyle sıra güncellenir", async () => {
+  it("silme sonrası satırlar yoğun kalır (normalize)", async () => {
     const sprint = await makeActiveSprint();
     const m = await makeManagerActor();
     const { roadmap, steps } = await setupApprovedRoadmap({
@@ -265,26 +267,10 @@ describe("basamak silme ve sıralama", () => {
       stepTitles: ["A", "B", "C"],
       status: "draft",
     });
-    const [a, b, c] = steps.map((s) => s.id) as [string, string, string];
-    const other = await setupApprovedRoadmap({ areaId: (await makeArea()).id, sprintId: sprint.id });
-    await expectCode(reorderSteps(db, m.actor, { roadmapId: roadmap.id, stepIds: [a, b] }), "INVALID_STATE");
-    await expectCode(
-      reorderSteps(db, m.actor, { roadmapId: roadmap.id, stepIds: [a, b, c, other.steps[0]!.id] }),
-      "INVALID_STATE",
-    );
-    await expectCode(
-      reorderSteps(db, m.actor, { roadmapId: roadmap.id, stepIds: [a, a, b] }),
-      "INVALID_STATE",
-    );
-    await expectCode(
-      reorderSteps(db, m.actor, { roadmapId: roadmap.id, stepIds: [a, b, other.steps[0]!.id] }),
-      "INVALID_STATE",
-    );
-    expect((await stepsOf(roadmap.id)).map((s) => s.id)).toEqual([a, b, c]);
-    await reorderSteps(db, m.actor, { roadmapId: roadmap.id, stepIds: [c, a, b] });
+    await deleteStep(db, m.actor, { stepId: steps[1]!.id });
     const after = await stepsOf(roadmap.id);
-    expect(after.map((s) => s.id)).toEqual([c, a, b]);
-    expect(after.map((s) => s.position)).toEqual([1, 2, 3]);
+    expect(after.map((s) => s.id)).toEqual([steps[0]!.id, steps[2]!.id]);
+    expect(after.map((s) => s.position)).toEqual([0, 1]);
   });
 });
 

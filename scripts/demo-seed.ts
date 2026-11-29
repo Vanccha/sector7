@@ -25,13 +25,13 @@ import { getAnnouncementChannel, getAreaChannel } from "../src/server/channel-ac
 import { addDependency, takeableCondition } from "../src/server/dependencies";
 import { evaluateTicket, storeUpload, submitTicket } from "../src/server/delivery";
 import { getTicketChannelId, markChannelRead, sendMessage } from "../src/server/messaging";
-import { addStep, approveRoadmap, createGoal, submitRoadmap } from "../src/server/plan";
+import { addStep, approveRoadmap, createGoal, setStepCopies, submitRoadmap } from "../src/server/plan";
 import { acceptOffer, rejectOffer, requestTicket } from "../src/server/pool";
 import { runScheduledTick } from "../src/server/scheduler";
 import { rejectionQuota } from "../src/server/ticket-common";
 import { createSprint, startSprint } from "../src/server/sprints";
 import { createRequest, postRequestMessage } from "../src/server/ticket-requests";
-import { publishTickets, createTicket } from "../src/server/tickets";
+import { publishTickets, updateTicket } from "../src/server/tickets";
 
 if (process.env.NODE_ENV === "production") {
   console.error("Demo verisi üretimde çalıştırılamaz (NODE_ENV=production).");
@@ -86,18 +86,23 @@ type AreaPlanDef = {
   tickets: string[];
 };
 
-/** Her alanda 9 ticket: [0→1→2] zinciri, paralel olanlar, sonuncusu taslak. */
-const LAYOUT: { step: number; dep?: number; draft?: boolean }[] = [
+/**
+ * Her alanda 9 ticket (kart kopyaları): 0→1→2 ana kolda zincir, 3→4 paralel kolda; sonuncusu taslak.
+ * Ticket'lar roadmap onayında kendiliğinden açılır; `step` kartın sırası.
+ */
+const LAYOUT: { step: number; draft?: boolean }[] = [
   { step: 0 },
-  { step: 1, dep: 0 },
-  { step: 1, dep: 1 },
+  { step: 0 },
+  { step: 1 },
+  { step: 1 },
   { step: 2 },
   { step: 2 },
-  { step: 3 },
   { step: 3 },
   { step: 4 },
-  { step: 0, draft: true },
+  { step: 4, draft: true },
 ];
+/** Paralel kolda duran kartlar. */
+const PARALLEL_STEPS = new Set([3, 4]);
 
 const AREA_DEFS: AreaPlanDef[] = [
   {
@@ -282,8 +287,9 @@ async function main(): Promise<void> {
       goalIds.push((await createGoal(db, mgr, { areaId, sprintId: sprint.id, ...g })).id);
     }
     const stepIds: string[] = [];
-    for (const s of def.steps) {
+    for (const [si, s] of def.steps.entries()) {
       const r = await addStep(db, mgr, {
+        lane: PARALLEL_STEPS.has(si) ? 1 : 0,
         areaId,
         sprintId: sprint.id,
         title: s.title,
@@ -292,25 +298,32 @@ async function main(): Promise<void> {
       });
       stepIds.push(r.id);
     }
+    for (const [si, stepId] of stepIds.entries()) {
+      const copies = LAYOUT.filter((l) => l.step === si).length;
+      if (copies > 1) await setStepCopies(db, mgr, { stepId, copies });
+    }
     await submitRoadmap(db, mgr, { areaId, sprintId: sprint.id });
     const [rm] = await db.execute<{ id: string }>(
       sql`select id from roadmaps where area_id = ${areaId} and sprint_id = ${sprint.id}`,
     ).then((r) => r.rows);
+    // Onay, kartlardan taslak ticket'ları ve aralarındaki bağımlılıkları kendiliğinden açar.
     await approveRoadmap(db, admin, { roadmapId: must(rm, "Roadmap").id });
     const created: string[] = [];
+    const used = new Map<number, number>();
     for (const [i, lay] of LAYOUT.entries()) {
+      const k = used.get(lay.step) ?? 0;
+      used.set(lay.step, k + 1);
+      const [t] = await db.execute<{ id: string }>(
+        sql`select id from tickets where roadmap_step_id = ${stepIds[lay.step] as string} and status <> 'cancelled' order by created_at, id offset ${k} limit 1`,
+      ).then((r) => r.rows);
+      const id = must(t, "Ticket").id;
       const title = def.tickets[i] as string;
-      const r = await createTicket(db, mgr, {
-        roadmapStepId: stepIds[lay.step] as string,
+      await updateTicket(db, mgr, {
+        ticketId: id,
         title,
-        description: `${title} işini bitir ve basamağın hedefine uygun şekilde teslim et.`,
+        description: `${title} işini bitir ve kartın hedefine uygun şekilde teslim et.`,
       });
-      created.push(r.id);
-    }
-    for (const [i, lay] of LAYOUT.entries()) {
-      if (lay.dep !== undefined) {
-        await addDependency(db, mgr, { ticketId: created[i] as string, dependsOnId: created[lay.dep] as string });
-      }
+      created.push(id);
     }
     ticketIds.push(created);
   }

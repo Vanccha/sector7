@@ -9,12 +9,13 @@ import {
   createGoal,
   deleteGoal,
   deleteStep,
-  reorderSteps,
-  setStepRelation,
+  moveStep,
+  setStepCopies,
   submitRoadmap,
   updateGoal,
   updateStep,
 } from "@/server/plan";
+import { cancelTicket, publishTickets, unpublishTicket } from "@/server/tickets";
 
 type MaybeActor = Awaited<ReturnType<typeof getActor>>;
 
@@ -57,21 +58,36 @@ export async function deleteStepAction(input: unknown): Promise<ActionResult<und
     return undefined;
   });
 }
-export async function reorderStepsAction(input: unknown): Promise<ActionResult<undefined>> {
+export async function moveStepAction(input: unknown): Promise<ActionResult<undefined>> {
   return run(async (a) => {
-    await reorderSteps(db, a, input);
+    await moveStep(db, a, input);
     return undefined;
   });
 }
-export async function setStepRelationAction(input: unknown): Promise<ActionResult<undefined>> {
+export async function setStepCopiesAction(input: unknown): Promise<ActionResult<undefined>> {
   return run(async (a) => {
-    await setStepRelation(db, a, input);
+    await setStepCopies(db, a, input);
     return undefined;
   });
 }
 export async function submitRoadmapAction(input: unknown): Promise<ActionResult<undefined>> {
   return run(async (a) => {
     await submitRoadmap(db, a, input);
+    return undefined;
+  });
+}
+export async function activateTicketsAction(input: unknown): Promise<ActionResult<{ published: number }>> {
+  return run((a) => publishTickets(db, a, input as { ticketIds: string[] }));
+}
+export async function unpublishTicketAction(input: unknown): Promise<ActionResult<undefined>> {
+  return run(async (a) => {
+    await unpublishTicket(db, a, input as { ticketId: string });
+    return undefined;
+  });
+}
+export async function cancelTicketAction(input: unknown): Promise<ActionResult<undefined>> {
+  return run(async (a) => {
+    await cancelTicket(db, a, input as { ticketId: string });
     return undefined;
   });
 }

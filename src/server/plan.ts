@@ -1,7 +1,7 @@
 /** Hedefler, roadmap ve ana yönetici onayı. Next.js'e bağımlı değildir. */
-import { and, asc, count, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import type { DB, DbOrTx } from "@/db";
-import { areas, goals, roadmaps, roadmapSteps, sprints, tickets } from "@/db/schema";
+import { areas, goals, roadmaps, roadmapSteps, sprints, ticketDependencies, tickets } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import { canManageArea, requireMainAdmin } from "@/lib/auth/guards";
 import type { Actor } from "@/lib/contracts/actor";
@@ -10,8 +10,8 @@ import {
   addStepSchema,
   createGoalSchema,
   goalIdSchema,
-  reorderStepsSchema,
-  setStepRelationSchema,
+  moveStepSchema,
+  setStepCopiesSchema,
   returnRoadmapSchema,
   roadmapIdSchema,
   roadmapRefSchema,
@@ -24,7 +24,9 @@ import {
   type RoadmapStatus,
   type StepRow,
 } from "@/lib/contracts/plan";
-import { loadStepTickets } from "./dependencies";
+import { appendCell, moveInLayout, normalize, prerequisiteStepId } from "@/lib/roadmap-layout";
+import { insertDependencyTx, loadStepTickets } from "./dependencies";
+import { publishEvent } from "./realtime/publish";
 import {
   assertSprintOpen,
   getSprintOrThrow,
@@ -47,38 +49,34 @@ async function loadSteps(db: DbOrTx, roadmapIds: string[]): Promise<Map<string, 
   const map = new Map<string, StepRow[]>();
   if (roadmapIds.length === 0) return map;
   const rows = await db
-    .select({
-      id: roadmapSteps.id,
-      roadmapId: roadmapSteps.roadmapId,
-      position: roadmapSteps.position,
-      title: roadmapSteps.title,
-      description: roadmapSteps.description,
-      goalId: roadmapSteps.goalId,
-      afterPrevious: roadmapSteps.afterPrevious,
-      ticketCount: count(tickets.id),
-    })
+    .select()
     .from(roadmapSteps)
-    .leftJoin(tickets, eq(tickets.roadmapStepId, roadmapSteps.id))
     .where(inArray(roadmapSteps.roadmapId, roadmapIds))
-    .groupBy(roadmapSteps.id)
-    .orderBy(asc(roadmapSteps.position));
+    .orderBy(asc(roadmapSteps.position), asc(roadmapSteps.lane));
   const stepTickets = await loadStepTickets(
     db,
     rows.map((r) => r.id),
   );
-  for (const r of rows) {
-    const list = map.get(r.roadmapId) ?? [];
-    list.push({
-      id: r.id,
-      position: r.position,
-      title: r.title,
-      description: r.description,
-      goalId: r.goalId,
-      ticketCount: Number(r.ticketCount),
-      afterPrevious: r.afterPrevious,
-      ticket: stepTickets.get(r.id) ?? null,
-    });
-    map.set(r.roadmapId, list);
+  const byRoadmap = new Map<string, typeof rows>();
+  for (const r of rows) byRoadmap.set(r.roadmapId, [...(byRoadmap.get(r.roadmapId) ?? []), r]);
+  for (const [rmId, list] of byRoadmap) {
+    const layout = list.map((r) => ({ id: r.id, position: r.position, lane: r.lane }));
+    map.set(
+      rmId,
+      list.map(
+        (r): StepRow => ({
+          id: r.id,
+          position: r.position,
+          lane: r.lane,
+          copies: r.copies,
+          title: r.title,
+          description: r.description,
+          goalId: r.goalId,
+          prerequisiteStepId: prerequisiteStepId(layout, { id: r.id, position: r.position, lane: r.lane }),
+          tickets: stepTickets.get(r.id) ?? [],
+        }),
+      ),
+    );
   }
   return map;
 }
@@ -253,16 +251,18 @@ export async function addStep(db: DB, actor: Actor | null, raw: unknown): Promis
       .limit(1);
     if (!found) throw new Error("Roadmap oluşturulamadı.");
     const rm = await lockRoadmap(tx, found.id);
-    const [max] = await tx
-      .select({ m: sql<number>`coalesce(max(${roadmapSteps.position}), 0)` })
+    const existing = await tx
+      .select({ id: roadmapSteps.id, position: roadmapSteps.position, lane: roadmapSteps.lane })
       .from(roadmapSteps)
       .where(eq(roadmapSteps.roadmapId, rm.id));
+    const cell = appendCell(existing, input.lane);
     const [s] = await tx
       .insert(roadmapSteps)
       .values({
         roadmapId: rm.id,
         goalId: input.goalId,
-        position: Number(max?.m ?? 0) + 1,
+        position: cell.position,
+        lane: cell.lane,
         title: input.title,
         description: input.description,
       })
@@ -274,7 +274,7 @@ export async function addStep(db: DB, actor: Actor | null, raw: unknown): Promis
       entityType: "roadmap_step",
       entityId: s.id,
       areaId: rm.areaId,
-      data: { roadmapId: rm.id, title: input.title },
+      data: { roadmapId: rm.id, title: input.title, row: cell.position, lane: cell.lane },
     });
     await resubmitIfApproved(tx, rm, a.id);
     return s;
@@ -316,35 +316,91 @@ export async function updateStep(db: DB, actor: Actor | null, raw: unknown): Pro
   });
 }
 
-export async function setStepRelation(db: DB, actor: Actor | null, raw: unknown): Promise<void> {
-  const input = setStepRelationSchema.parse(raw);
+/** Yerleşim değişikliğini yazar. Tekil (roadmap, satır, kol) kısıtı için iki aşamalı: önce geçici negatif satır. */
+async function applyLayout(
+  tx: DbOrTx,
+  current: { id: string; position: number; lane: number }[],
+  next: { id: string; position: number; lane: number }[],
+) {
+  const cur = new Map(current.map((c) => [c.id, c]));
+  const changed = next.filter((n) => {
+    const c = cur.get(n.id);
+    return !c || c.position !== n.position || c.lane !== n.lane;
+  });
+  for (const [i, n] of changed.entries()) {
+    await tx
+      .update(roadmapSteps)
+      .set({ position: -(i + 1) })
+      .where(eq(roadmapSteps.id, n.id));
+  }
+  for (const n of changed) {
+    await tx.update(roadmapSteps).set({ position: n.position, lane: n.lane }).where(eq(roadmapSteps.id, n.id));
+  }
+}
+
+async function loadLayout(tx: DbOrTx, roadmapId: string) {
+  return tx
+    .select({ id: roadmapSteps.id, position: roadmapSteps.position, lane: roadmapSteps.lane })
+    .from(roadmapSteps)
+    .where(eq(roadmapSteps.roadmapId, roadmapId));
+}
+
+export async function moveStep(db: DB, actor: Actor | null, raw: unknown): Promise<void> {
+  const input = moveStepSchema.parse(raw);
+  const ctx = await loadStepContext(db, actor, input.stepId);
+  await db.transaction(async (tx) => {
+    assertSprintOpen(await getSprintOrThrow(tx, ctx.sprintId));
+    const rm = await lockRoadmap(tx, ctx.roadmapId);
+    const current = await loadLayout(tx, rm.id);
+    if (!current.some((c) => c.id === input.stepId)) throw notFound("Basamak bulunamadı.");
+    const next = moveInLayout(current, input.stepId, input.row, input.lane);
+    const from = current.find((c) => c.id === input.stepId);
+    const to = next.find((c) => c.id === input.stepId);
+    await applyLayout(tx, current, next);
+    await audit(tx, {
+      actorId: ctx.actor.id,
+      action: "roadmap.step_move",
+      entityType: "roadmap_step",
+      entityId: input.stepId,
+      areaId: ctx.areaId,
+      data: {
+        roadmapId: rm.id,
+        from: { row: from?.position, lane: from?.lane },
+        to: { row: to?.position, lane: to?.lane },
+      },
+    });
+    await resubmitIfApproved(tx, rm, ctx.actor.id);
+  });
+}
+
+export async function setStepCopies(db: DB, actor: Actor | null, raw: unknown): Promise<void> {
+  const input = setStepCopiesSchema.parse(raw);
   const ctx = await loadStepContext(db, actor, input.stepId);
   await db.transaction(async (tx) => {
     assertSprintOpen(await getSprintOrThrow(tx, ctx.sprintId));
     const rm = await lockRoadmap(tx, ctx.roadmapId);
     const [cur] = await tx
-      .select({ afterPrevious: roadmapSteps.afterPrevious })
+      .select({ copies: roadmapSteps.copies })
       .from(roadmapSteps)
       .where(eq(roadmapSteps.id, input.stepId))
       .limit(1);
     if (!cur) throw notFound("Basamak bulunamadı.");
-    if (cur.afterPrevious === input.afterPrevious) return;
-    // Yalnız basamak değişir; mevcut ticket'ların bağımlılıklarına dokunulmaz.
-    await tx
-      .update(roadmapSteps)
-      .set({ afterPrevious: input.afterPrevious })
-      .where(eq(roadmapSteps.id, input.stepId));
+    if (cur.copies === input.copies) return;
+    await tx.update(roadmapSteps).set({ copies: input.copies }).where(eq(roadmapSteps.id, input.stepId));
     await audit(tx, {
       actorId: ctx.actor.id,
-      action: "roadmap.step_relation",
+      action: "roadmap.step_copies",
       entityType: "roadmap_step",
       entityId: input.stepId,
       areaId: ctx.areaId,
-      data: { roadmapId: rm.id, from: cur.afterPrevious, to: input.afterPrevious },
+      data: { roadmapId: rm.id, from: cur.copies, to: input.copies },
     });
     await resubmitIfApproved(tx, rm, ctx.actor.id);
   });
 }
+
+/** Kimse almamış (düzenlenebilir) ticket durumları. */
+const UNTAKEN: readonly string[] = ["draft", "available", "returned_to_pool"];
 
 export async function deleteStep(db: DB, actor: Actor | null, raw: unknown): Promise<void> {
   const input = stepIdSchema.parse(raw);
@@ -352,8 +408,27 @@ export async function deleteStep(db: DB, actor: Actor | null, raw: unknown): Pro
   await db.transaction(async (tx) => {
     assertSprintOpen(await getSprintOrThrow(tx, ctx.sprintId));
     const rm = await lockRoadmap(tx, ctx.roadmapId);
-    const [t] = await tx.select({ n: count() }).from(tickets).where(eq(tickets.roadmapStepId, input.stepId));
-    if (Number(t?.n ?? 0) > 0) throw invalidState("Bu basamaktan ticket oluşturulmuş; silinemez.");
+    const stepTickets = await tx
+      .select({ id: tickets.id, status: tickets.status })
+      .from(tickets)
+      .where(and(eq(tickets.roadmapStepId, input.stepId), ne(tickets.status, "cancelled")))
+      .for("update");
+    if (stepTickets.some((t) => !UNTAKEN.includes(t.status))) {
+      throw invalidState("Bu kartın işi başlamış; önce ticket'ı çıkar.");
+    }
+    for (const t of stepTickets) {
+      await tx.update(tickets).set({ status: "cancelled", updatedAt: new Date() }).where(eq(tickets.id, t.id));
+      await audit(tx, {
+        actorId: ctx.actor.id,
+        action: "ticket.cancel",
+        entityType: "ticket",
+        entityId: t.id,
+        areaId: ctx.areaId,
+        ticketId: t.id,
+        data: { previousStatus: t.status, reason: "step_delete" },
+      });
+    }
+    await tx.update(tickets).set({ roadmapStepId: null }).where(eq(tickets.roadmapStepId, input.stepId));
     await tx.delete(roadmapSteps).where(eq(roadmapSteps.id, input.stepId));
     await audit(tx, {
       actorId: ctx.actor.id,
@@ -363,47 +438,163 @@ export async function deleteStep(db: DB, actor: Actor | null, raw: unknown): Pro
       areaId: ctx.areaId,
       data: { roadmapId: rm.id, title: ctx.step.title },
     });
+    const rest = await loadLayout(tx, rm.id);
+    await applyLayout(tx, rest, normalize(rest));
     await resubmitIfApproved(tx, rm, ctx.actor.id);
   });
 }
 
-export async function reorderSteps(db: DB, actor: Actor | null, raw: unknown): Promise<void> {
-  const input = reorderStepsSchema.parse(raw);
-  const [meta] = await db
-    .select({ areaId: roadmaps.areaId, sprintId: roadmaps.sprintId })
-    .from(roadmaps)
-    .where(eq(roadmaps.id, input.roadmapId))
-    .limit(1);
-  if (!meta) throw notFound("Roadmap bulunamadı.");
-  const { actor: a } = await requireAreaEditor(db, actor, meta.areaId);
-  await db.transaction(async (tx) => {
-    assertSprintOpen(await getSprintOrThrow(tx, meta.sprintId));
-    const rm = await lockRoadmap(tx, input.roadmapId);
-    const current = await tx
-      .select({ id: roadmapSteps.id })
-      .from(roadmapSteps)
-      .where(eq(roadmapSteps.roadmapId, rm.id));
-    const ids = new Set(current.map((s) => s.id));
-    const given = new Set(input.stepIds);
-    if (given.size !== input.stepIds.length || given.size !== ids.size || ![...given].every((i) => ids.has(i))) {
-      throw invalidState("Sıralama güncel basamak listesiyle uyuşmuyor. Sayfayı yenile.");
+/* ------------------------------ Ticket eşitleme ------------------------------ */
+
+const ticketTitle = (title: string, copies: number, index: number) =>
+  copies > 1 ? `${title} (${index + 1}/${copies})` : title;
+
+/**
+ * Roadmap'i ticket'larla eşitler (onayda çağrılır; çağıran transaction açar ve roadmap'i kilitler).
+ * Kopya sayısına göre taslak ticket açar / fazlayı iptal eder, kimse almamış ticket'ların başlık-açıklamasını
+ * karttan günceller ve ön koşullarını panodan yeniden kurar.
+ */
+export async function syncRoadmapTickets(
+  tx: DbOrTx,
+  roadmapId: string,
+  actorId: string,
+): Promise<{ created: number; cancelled: number }> {
+  const [rm] = await tx.select().from(roadmaps).where(eq(roadmaps.id, roadmapId)).limit(1);
+  if (!rm) throw notFound("Roadmap bulunamadı.");
+  const steps = await tx
+    .select()
+    .from(roadmapSteps)
+    .where(eq(roadmapSteps.roadmapId, roadmapId))
+    .orderBy(asc(roadmapSteps.position), asc(roadmapSteps.lane));
+  const stepIds = steps.map((s) => s.id);
+  const all = stepIds.length
+    ? await tx
+        .select()
+        .from(tickets)
+        .where(and(inArray(tickets.roadmapStepId, stepIds), ne(tickets.status, "cancelled")))
+        .orderBy(asc(tickets.createdAt), asc(tickets.id))
+        .for("update")
+    : [];
+  let created = 0;
+  let cancelled = 0;
+  const keptByStep = new Map<string, { id: string; status: string; title: string; description: string }[]>();
+
+  for (const step of steps) {
+    let kept = all.filter((t) => t.roadmapStepId === step.id);
+    // Fazlalık: en yeniden başlayarak, kimse almamışsa iptal.
+    let excess = kept.length - step.copies;
+    for (let i = kept.length - 1; i >= 0 && excess > 0; i--) {
+      const t = kept[i];
+      if (!t || !UNTAKEN.includes(t.status)) continue;
+      await tx.update(tickets).set({ status: "cancelled", updatedAt: new Date() }).where(eq(tickets.id, t.id));
+      await audit(tx, {
+        actorId,
+        action: "ticket.cancel",
+        entityType: "ticket",
+        entityId: t.id,
+        areaId: rm.areaId,
+        ticketId: t.id,
+        data: { previousStatus: t.status, auto: true, reason: "copies" },
+      });
+      kept = kept.filter((k) => k.id !== t.id);
+      cancelled++;
+      excess--;
     }
-    for (const [i, id] of input.stepIds.entries()) {
+    const list: { id: string; status: string; title: string; description: string }[] = kept.map((t) => ({
+      id: t.id,
+      status: t.status,
+      title: t.title,
+      description: t.description,
+    }));
+    // Eksik: yeni taslaklar.
+    while (list.length < step.copies) {
+      const title = ticketTitle(step.title, step.copies, list.length);
+      const [row] = await tx
+        .insert(tickets)
+        .values({
+          areaId: rm.areaId,
+          sprintId: rm.sprintId,
+          roadmapStepId: step.id,
+          title,
+          description: step.description,
+          status: "draft",
+          createdById: actorId,
+        })
+        .returning({ id: tickets.id });
+      if (!row) throw new Error("Ticket kaydedilemedi.");
+      await audit(tx, {
+        actorId,
+        action: "ticket.create",
+        entityType: "ticket",
+        entityId: row.id,
+        areaId: rm.areaId,
+        ticketId: row.id,
+        data: { roadmapStepId: step.id, auto: true },
+      });
+      list.push({ id: row.id, status: "draft", title, description: step.description });
+      created++;
+    }
+    // Kimse almamış ticket'ların başlık/açıklaması karttan.
+    for (const [i, t] of list.entries()) {
+      if (!UNTAKEN.includes(t.status)) continue;
+      const title = ticketTitle(step.title, step.copies, i);
+      if (t.title === title && t.description === step.description) continue;
       await tx
-        .update(roadmapSteps)
-        .set({ position: i + 1 })
-        .where(eq(roadmapSteps.id, id));
+        .update(tickets)
+        .set({ title, description: step.description, updatedAt: new Date() })
+        .where(eq(tickets.id, t.id));
+      await audit(tx, {
+        actorId,
+        action: "ticket.update",
+        entityType: "ticket",
+        entityId: t.id,
+        areaId: rm.areaId,
+        ticketId: t.id,
+        data: { from: { title: t.title }, to: { title }, auto: true },
+      });
     }
+    keptByStep.set(step.id, list);
+  }
+
+  // Ön koşullar: kimse almamış ticket'lar için panodan yeniden kur (yalnız fark yazılır).
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext('ticket_dependencies'))`);
+  const layout = steps.map((s) => ({ id: s.id, position: s.position, lane: s.lane }));
+  const wanted = new Map<string, Set<string>>();
+  for (const step of steps) {
+    const preStep = prerequisiteStepId(layout, { id: step.id, position: step.position, lane: step.lane });
+    const preIds = preStep ? (keptByStep.get(preStep) ?? []).map((t) => t.id) : [];
+    for (const t of keptByStep.get(step.id) ?? []) {
+      if (UNTAKEN.includes(t.status)) wanted.set(t.id, new Set(preIds));
+    }
+  }
+  const ids = [...wanted.keys()];
+  const existing = ids.length
+    ? await tx.select().from(ticketDependencies).where(inArray(ticketDependencies.ticketId, ids))
+    : [];
+  let removedAny = false;
+  for (const d of existing) {
+    if (wanted.get(d.ticketId)?.has(d.dependsOnId)) continue;
+    await tx
+      .delete(ticketDependencies)
+      .where(and(eq(ticketDependencies.ticketId, d.ticketId), eq(ticketDependencies.dependsOnId, d.dependsOnId)));
     await audit(tx, {
-      actorId: a.id,
-      action: "roadmap.steps_reorder",
-      entityType: "roadmap",
-      entityId: rm.id,
+      actorId,
+      action: "ticket.dependency_remove",
+      entityType: "ticket",
+      entityId: d.ticketId,
       areaId: rm.areaId,
-      data: { stepIds: input.stepIds },
+      ticketId: d.ticketId,
+      data: { dependsOnId: d.dependsOnId, auto: true },
     });
-    await resubmitIfApproved(tx, rm, a.id);
-  });
+    removedAny = true;
+  }
+  if (removedAny) await publishEvent(tx, { kind: "tickets", areaId: rm.areaId });
+  for (const [ticketId, pre] of wanted) {
+    for (const dependsOnId of pre) {
+      await insertDependencyTx(tx, actorId, { id: ticketId, areaId: rm.areaId }, dependsOnId, { auto: true });
+    }
+  }
+  return { created, cancelled };
 }
 
 /* ------------------------------ Onay akışı ----------------------------- */
@@ -465,6 +656,7 @@ async function review(
       areaId: rm.areaId,
       data: { sprintId: rm.sprintId, ...(note ? { note } : {}) },
     });
+    if (to === "approved") await syncRoadmapTickets(tx, rm.id, a.id);
   });
 }
 

@@ -7,7 +7,7 @@ import { requirePageActor } from "@/lib/auth/session";
 import { getAreaOrThrow } from "@/server/plan-common";
 
 /**
- * Alan planı bölümü: /alan/[areaId] (hedef + roadmap), /ticketlar, /bagimliliklar.
+ * Alan planı bölümü: /alan/[areaId] (hedef + roadmap), /ticketlar, /takip.
  * Seçili sprint `?sprint=<id>` sorgusunda taşınır; yoksa aktif sprint.
  */
 export default async function AreaLayout({
@@ -46,7 +46,6 @@ export default async function AreaLayout({
           items={[
             { href: base, label: "Hedef ve roadmap", exact: true },
             { href: `${base}/ticketlar`, label: "Ticket'lar" },
-            { href: `${base}/bagimliliklar`, label: "Bağımlılıklar" },
             { href: `${base}/takip`, label: "Takip" },
           ]}
         />

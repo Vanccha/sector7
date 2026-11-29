@@ -1,5 +1,5 @@
 /** Ticket'lar: basamaklardan oluşturma, düzenleme, iptal, yayınlama, listeleme. */
-import { and, asc, count, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, ne } from "drizzle-orm";
 import type { DB, DbOrTx } from "@/db";
 import { roadmaps, roadmapSteps, tickets } from "@/db/schema";
 import { audit } from "@/lib/audit";
@@ -14,53 +14,13 @@ import {
   publishTicketsSchema,
   roadmapIdSchema,
   ticketIdSchema,
-  ticketPositionSchema,
   updateTicketSchema,
   type AreaTicketsView,
-  type StepRow,
-  type TicketRef,
   type TicketRow,
 } from "@/lib/contracts/plan";
-import { insertDependencyTx, loadDependents, loadPrerequisites, loadStepTickets } from "./dependencies";
+import { loadDependents, loadPrerequisites } from "./dependencies";
+import { syncRoadmapTickets } from "./plan";
 import { assertSprintOpen, getSprintOrThrow, requireAreaEditor, requireAreaViewer, resolveSprint } from "./plan-common";
-
-/** Basamaklar; ticketCount iptal olmayan ticket'ları sayar (iptal edilen basamak yeniden oluşturulabilir). */
-async function stepsWithCounts(db: DbOrTx, roadmapId: string): Promise<StepRow[]> {
-  const steps = await db
-    .select()
-    .from(roadmapSteps)
-    .where(eq(roadmapSteps.roadmapId, roadmapId))
-    .orderBy(asc(roadmapSteps.position));
-  if (steps.length === 0) return [];
-  const counts = await db
-    .select({ stepId: tickets.roadmapStepId, n: count() })
-    .from(tickets)
-    .where(
-      and(
-        inArray(
-          tickets.roadmapStepId,
-          steps.map((s) => s.id),
-        ),
-        ne(tickets.status, "cancelled"),
-      ),
-    )
-    .groupBy(tickets.roadmapStepId);
-  const byStep = new Map(counts.map((c) => [c.stepId, Number(c.n)]));
-  const stepTickets = await loadStepTickets(
-    db,
-    steps.map((s) => s.id),
-  );
-  return steps.map((s) => ({
-    id: s.id,
-    position: s.position,
-    title: s.title,
-    description: s.description,
-    goalId: s.goalId,
-    ticketCount: byStep.get(s.id) ?? 0,
-    afterPrevious: s.afterPrevious,
-    ticket: stepTickets.get(s.id) ?? null,
-  }));
-}
 
 export async function listAreaTickets(
   db: DB,
@@ -82,11 +42,9 @@ export async function listAreaTickets(
     db,
     rows.map((r) => r.id),
   );
-  const external = new Map<string, TicketRef>();
   const out: TicketRow[] = rows.map((r) => {
     const prerequisites = prereqs.get(r.id) ?? [];
     const blockedBy = prerequisites.filter((p) => !isPrereqDone(p.status));
-    for (const p of prerequisites) if (p.areaId !== area.id) external.set(p.id, p);
     return {
       id: r.id,
       areaId: r.areaId,
@@ -111,8 +69,6 @@ export async function listAreaTickets(
     .limit(1);
   return {
     tickets: out,
-    externalPrerequisites: [...external.values()],
-    steps: roadmap ? await stepsWithCounts(db, roadmap.id) : [],
     roadmapStatus: roadmap?.status ?? null,
     canEdit: canManageArea(a, area.id) && !area.archivedAt && sprint.status !== "closed" && sprint.status !== "closing",
   };
@@ -163,6 +119,7 @@ export async function createTicket(
   });
 }
 
+/** Roadmap'i kopya sayılarına göre ticket'larla eşitler (onayda otomatik çalışır; elle çağrı iç kullanım içindir). */
 export async function createTicketsFromSteps(
   db: DB,
   actor: Actor | null,
@@ -171,45 +128,8 @@ export async function createTicketsFromSteps(
   const input = roadmapIdSchema.parse(raw);
   return db.transaction(async (tx) => {
     const { roadmap, actor: a } = await approvedRoadmapForEdit(tx, actor, input.roadmapId);
-    const steps = await stepsWithCounts(tx, roadmap.id);
-    // Sıralı ilişki bağlantıları ve çift yazımı serileştirmek için kilit.
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('ticket_dependencies'))`);
-    // Basamak başına iptal edilmemiş ticket (var olan ya da bu çağrıda oluşan).
-    const ticketOf = new Map<string, string>();
-    for (const s of steps) if (s.ticket) ticketOf.set(s.id, s.ticket.id);
-    let created = 0;
-    for (const [i, s] of steps.entries()) {
-      if (s.ticketCount > 0) continue;
-      const [row] = await tx
-        .insert(tickets)
-        .values({
-          areaId: roadmap.areaId,
-          sprintId: roadmap.sprintId,
-          roadmapStepId: s.id,
-          title: s.title,
-          description: s.description,
-          status: "draft",
-          createdById: a.id,
-        })
-        .returning({ id: tickets.id });
-      if (!row) throw new Error("Ticket kaydedilemedi.");
-      ticketOf.set(s.id, row.id);
-      created++;
-      await audit(tx, {
-        actorId: a.id,
-        action: "ticket.create",
-        entityType: "ticket",
-        entityId: row.id,
-        areaId: roadmap.areaId,
-        ticketId: row.id,
-        data: { roadmapStepId: s.id, bulk: true },
-      });
-      const prevId = s.afterPrevious && i > 0 ? ticketOf.get(steps[i - 1]?.id ?? "") : undefined;
-      if (prevId) {
-        await insertDependencyTx(tx, a.id, { id: row.id, areaId: roadmap.areaId }, prevId, { auto: true });
-      }
-    }
-    return { created };
+    const r = await syncRoadmapTickets(tx, roadmap.id, a.id);
+    return { created: r.created };
   });
 }
 
@@ -253,6 +173,35 @@ export async function cancelTicket(db: DB, actor: Actor | null, raw: { ticketId:
     const { actor: a } = await requireAreaEditor(tx, actor, t.areaId);
     assertSprintOpen(await getSprintOrThrow(tx, t.sprintId));
     if (!isTicketEditable(t.status)) throw invalidState("Bu ticket artık iptal edilemez.");
+    // Aşama 8: kartın ticket'ını çıkarmak kopya sayısını düşürür (yeniden onayda iş geri gelmez);
+    // roadmap yeniden onaya düşmez. Tek kopyalı kartın tek canlı ticket'ı çıkarılamaz (kart silinmeli).
+    if (t.roadmapStepId) {
+      const [step] = await tx
+        .select({ id: roadmapSteps.id, copies: roadmapSteps.copies })
+        .from(roadmapSteps)
+        .where(eq(roadmapSteps.id, t.roadmapStepId))
+        .for("update")
+        .limit(1);
+      if (step) {
+        const [live] = await tx
+          .select({ n: count() })
+          .from(tickets)
+          .where(and(eq(tickets.roadmapStepId, step.id), ne(tickets.status, "cancelled")));
+        if (step.copies > 1) {
+          await tx.update(roadmapSteps).set({ copies: step.copies - 1 }).where(eq(roadmapSteps.id, step.id));
+          await audit(tx, {
+            actorId: a.id,
+            action: "roadmap.step_copies",
+            entityType: "roadmap_step",
+            entityId: step.id,
+            areaId: t.areaId,
+            data: { from: step.copies, to: step.copies - 1, auto: true, ticketId: t.id },
+          });
+        } else if (Number(live?.n ?? 0) <= 1) {
+          throw invalidState("Tek kopyalı kartın işini kaldırmak için kartı sil.");
+        }
+      }
+    }
     await tx.update(tickets).set({ status: "cancelled", updatedAt: new Date() }).where(eq(tickets.id, t.id));
     await audit(tx, {
       actorId: a.id,
@@ -304,11 +253,28 @@ export async function publishTickets(
   });
 }
 
-/** Yalnız görünüm: denetim kaydı yok. */
-export async function setTicketPosition(db: DB, actor: Actor | null, raw: { ticketId: string; x: number; y: number }) {
-  const input = ticketPositionSchema.parse(raw);
-  const [t] = await db.select({ areaId: tickets.areaId }).from(tickets).where(eq(tickets.id, input.ticketId)).limit(1);
-  if (!t) throw notFound("Ticket bulunamadı.");
-  await requireAreaEditor(db, actor, t.areaId);
-  await db.update(tickets).set({ posX: input.x, posY: input.y }).where(eq(tickets.id, input.ticketId));
+/** Havuzdan çek: havuzdaki (kimsenin almadığı) ticket taslağa döner. */
+export async function unpublishTicket(db: DB, actor: Actor | null, raw: { ticketId: string }) {
+  const input = ticketIdSchema.parse(raw);
+  await db.transaction(async (tx) => {
+    const t = await lockTicket(tx, input.ticketId);
+    const { actor: a } = await requireAreaEditor(tx, actor, t.areaId);
+    assertSprintOpen(await getSprintOrThrow(tx, t.sprintId));
+    if (!isInPool(t.status)) {
+      throw invalidState("Yalnız havuzdaki ticket havuzdan çekilebilir; teklif edilmiş ya da alınmış olamaz.");
+    }
+    await tx
+      .update(tickets)
+      .set({ status: "draft", assigneeId: null, updatedAt: new Date() })
+      .where(eq(tickets.id, t.id));
+    await audit(tx, {
+      actorId: a.id,
+      action: "ticket.unpublish",
+      entityType: "ticket",
+      entityId: t.id,
+      areaId: t.areaId,
+      ticketId: t.id,
+      data: { previousStatus: t.status },
+    });
+  });
 }

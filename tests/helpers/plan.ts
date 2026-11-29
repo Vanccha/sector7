@@ -41,7 +41,7 @@ export async function setupApprovedRoadmap(o: {
   for (const [i, title] of titles.entries()) {
     const [s] = await db
       .insert(roadmapSteps)
-      .values({ roadmapId: rm!.id, position: i + 1, title, description: `${title} açıklaması` })
+      .values({ roadmapId: rm!.id, position: i, lane: 0, title, description: `${title} açıklaması` })
       .returning();
     steps.push(s!);
   }
@@ -61,4 +61,35 @@ export async function getRoadmap(id: string) {
 export async function getTicket(id: string) {
   const [r] = await db.select().from(tickets).where(eq(tickets.id, id));
   return r!;
+}
+
+export type BoardCell = { title: string; row: number; lane?: number; copies?: number };
+
+/** Pano yerleşimiyle roadmap (varsayılan: onay bekleyen) ve kartlar, doğrudan veritabanına. */
+export async function setupBoard(o: {
+  areaId: string;
+  sprintId: string;
+  cells: BoardCell[];
+  status?: "draft" | "submitted" | "approved" | "returned";
+}) {
+  const [rm] = await db
+    .insert(roadmaps)
+    .values({ areaId: o.areaId, sprintId: o.sprintId, status: o.status ?? "submitted" })
+    .returning();
+  const steps = [];
+  for (const c of o.cells) {
+    const [s] = await db
+      .insert(roadmapSteps)
+      .values({
+        roadmapId: rm!.id,
+        position: c.row,
+        lane: c.lane ?? 0,
+        copies: c.copies ?? 1,
+        title: c.title,
+        description: `${c.title} açıklaması`,
+      })
+      .returning();
+    steps.push(s!);
+  }
+  return { roadmap: rm!, steps };
 }

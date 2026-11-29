@@ -1,8 +1,8 @@
 /** Ticket bağımlılıkları: ekleme/kaldırma (döngü kontrollü), ön koşul yükleme, alınabilirlik koşulu. */
-import { and, asc, eq, ilike, inArray, ne, notInArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, sql, type SQL } from "drizzle-orm";
 import type { DbOrTx } from "@/db";
 import type { DB } from "@/db";
-import { areas, ticketDependencies, tickets } from "@/db/schema";
+import { areas, ticketDependencies, tickets, user } from "@/db/schema";
 import { audit } from "@/lib/audit";
 import type { Actor } from "@/lib/contracts/actor";
 import { conflict, invalidState, notFound } from "@/lib/contracts/errors";
@@ -11,9 +11,8 @@ import {
   isTicketEditable,
   POOL_STATUSES,
   PREREQ_DONE_STATUSES,
-  searchPrereqSchema,
+  type StepTicket,
   type TicketRef,
-  type TicketStatus,
 } from "@/lib/contracts/plan";
 import { publishEvent } from "./realtime/publish";
 import { assertSprintOpen, getSprintOrThrow, requireAreaEditor } from "./plan-common";
@@ -63,17 +62,16 @@ export async function loadDependents(db: DbOrTx, ticketIds: string[]): Promise<M
   return map;
 }
 
-export type StepTicketInfo = { id: string; status: TicketStatus; takeable: boolean; blockedCount: number };
-
-/** Basamak başına iptal edilmemiş ilk ticket (tek sorgu). */
-export async function loadStepTickets(db: DbOrTx, stepIds: string[]): Promise<Map<string, StepTicketInfo>> {
-  const map = new Map<string, StepTicketInfo>();
+/** Basamak başına iptal edilmemiş ticket'lar, oluşturulma sırasıyla (tek sorgu). */
+export async function loadStepTickets(db: DbOrTx, stepIds: string[]): Promise<Map<string, StepTicket[]>> {
+  const map = new Map<string, StepTicket[]>();
   if (stepIds.length === 0) return map;
   const rows = await db
-    .selectDistinctOn([tickets.roadmapStepId], {
+    .select({
       stepId: tickets.roadmapStepId,
       id: tickets.id,
       status: tickets.status,
+      assigneeName: user.name,
       takeable: sql<boolean>`${takeableCondition()}`,
       // Dikkat: tek tablolu select'te Drizzle `${tickets.id}`'yi nitelemeden ("id") yazar ve alt sorgudaki
       // pt.id'ye bağlanır. Kimliği açıkça nitelenmiş yazıyoruz.
@@ -82,16 +80,20 @@ export async function loadStepTickets(db: DbOrTx, stepIds: string[]): Promise<Ma
         where td.ticket_id = "tickets"."id" and pt.status::text not in (${list(PREREQ_DONE_STATUSES)}))`,
     })
     .from(tickets)
+    .leftJoin(user, eq(user.id, tickets.assigneeId))
     .where(and(inArray(tickets.roadmapStepId, stepIds), ne(tickets.status, "cancelled")))
-    .orderBy(tickets.roadmapStepId, asc(tickets.createdAt), asc(tickets.id));
+    .orderBy(asc(tickets.createdAt), asc(tickets.id));
   for (const r of rows) {
     if (!r.stepId) continue;
-    map.set(r.stepId, {
+    const arr = map.get(r.stepId) ?? [];
+    arr.push({
       id: r.id,
       status: r.status,
+      assigneeName: r.assigneeName ?? null,
       takeable: Boolean(r.takeable),
       blockedCount: Number(r.blockedCount),
     });
+    map.set(r.stepId, arr);
   }
   return map;
 }
@@ -206,36 +208,4 @@ export async function removeDependency(db: DB, actor: Actor | null, raw: { ticke
     });
     await publishEvent(tx, { kind: "tickets", areaId: waiting.areaId });
   });
-}
-
-/** Bağlanabilecek ön koşul adayları (tüm alanlardan, en fazla 20). */
-export async function searchPrereqCandidates(
-  db: DB,
-  actor: Actor | null,
-  raw: { ticketId: string; query?: string },
-): Promise<TicketRef[]> {
-  const input = searchPrereqSchema.parse(raw);
-  const waiting = await loadTicket(db, input.ticketId);
-  await requireAreaEditor(db, actor, waiting.areaId);
-  const already = (
-    await db
-      .select({ id: ticketDependencies.dependsOnId })
-      .from(ticketDependencies)
-      .where(eq(ticketDependencies.ticketId, input.ticketId))
-  ).map((r) => r.id);
-  const escaped = input.query.replace(/[\\%_]/g, "\\$&");
-  return db
-    .select(refColumns)
-    .from(tickets)
-    .innerJoin(areas, eq(areas.id, tickets.areaId))
-    .where(
-      and(
-        ne(tickets.status, "cancelled"),
-        ne(tickets.id, input.ticketId),
-        already.length ? notInArray(tickets.id, already) : undefined,
-        input.query ? ilike(tickets.title, `%${escaped}%`) : undefined,
-      ),
-    )
-    .orderBy(asc(areas.name), asc(tickets.title))
-    .limit(20);
 }

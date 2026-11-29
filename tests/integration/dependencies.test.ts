@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { ticketDependencies, tickets } from "../../src/db/schema";
-import { addDependency, removeDependency, searchPrereqCandidates } from "../../src/server/dependencies";
+import { addDependency, removeDependency } from "../../src/server/dependencies";
 import { db, makeActiveSprint, makeArea, makeMainAdmin, resetDb } from "../helpers/db";
 import { expectCode } from "../helpers/errors";
 import { auditRows, makeManagerActor, makeTicketRow } from "../helpers/plan";
@@ -176,65 +176,6 @@ describe("removeDependency", () => {
     expect(await auditRows("ticket.dependency_remove", t.id)).toHaveLength(1);
     await removeDependency(db, a.actor, { ticketId: t.id, dependsOnId: p.id });
     expect(await auditRows("ticket.dependency_remove", t.id)).toHaveLength(1);
-  });
-});
-
-describe("searchPrereqCandidates", () => {
-  beforeEach(resetDb);
-
-  it("kendisi, iptaller ve mevcut ön koşullar hariç; tüm alanlardan aday gelir", async () => {
-    const { a, b, mk } = await world();
-    const self = await mk(a, { title: "Kendisi" });
-    const existing = await mk(a, { title: "Mevcut" });
-    const cancelled = await mk(a, { title: "İptal" });
-    const cancelledStatus = await db.update(tickets).set({ status: "cancelled" }).where(eq(tickets.id, cancelled.id));
-    void cancelledStatus;
-    const mine = await mk(a, { title: "Aday A" });
-    const foreign = await mk(b, { title: "Aday B" });
-    await addDependency(db, a.actor, { ticketId: self.id, dependsOnId: existing.id });
-    const res = await searchPrereqCandidates(db, a.actor, { ticketId: self.id });
-    const ids = res.map((r) => r.id);
-    expect(ids).toContain(mine.id);
-    expect(ids).toContain(foreign.id);
-    expect(ids).not.toContain(self.id);
-    expect(ids).not.toContain(existing.id);
-    expect(ids).not.toContain(cancelled.id);
-  });
-
-  it("başlıkta arama yapar; yetkisiz kişi FORBIDDEN", async () => {
-    const { a, b, mk } = await world();
-    const self = await mk(a, { title: "Kendisi" });
-    const hit = await mk(b, { title: "Veritabanı şeması" });
-    await mk(b, { title: "Arayüz" });
-    const res = await searchPrereqCandidates(db, a.actor, { ticketId: self.id, query: "veritaba" });
-    expect(res.map((r) => r.id)).toEqual([hit.id]);
-    await expectCode(searchPrereqCandidates(db, b.actor, { ticketId: self.id }), "FORBIDDEN");
-  });
-
-  it("% ve _ içeren sorgu hata vermez ve joker olarak çalışmaz", async () => {
-    const { a, mk } = await world();
-    const self = await mk(a, { title: "Kendisi" });
-    const pct = await mk(a, { title: "Yüzde %50 hazır" });
-    const und = await mk(a, { title: "snake_case adı" });
-    await mk(a, { title: "Normal başlık" });
-    await mk(a, { title: "snakeXcase adı" });
-    expect((await searchPrereqCandidates(db, a.actor, { ticketId: self.id, query: "%" })).map((r) => r.id)).toEqual([
-      pct.id,
-    ]);
-    expect((await searchPrereqCandidates(db, a.actor, { ticketId: self.id, query: "_" })).map((r) => r.id)).toEqual([
-      und.id,
-    ]);
-    expect((await searchPrereqCandidates(db, a.actor, { ticketId: self.id, query: "e_c" })).map((r) => r.id)).toEqual([
-      und.id,
-    ]);
-    await expect(searchPrereqCandidates(db, a.actor, { ticketId: self.id, query: "\\" })).resolves.toBeDefined();
-  });
-
-  it("en fazla 20 sonuç döner", async () => {
-    const { a, mk } = await world();
-    const self = await mk(a);
-    for (let i = 0; i < 25; i++) await mk(a, { title: `Aday ${String(i).padStart(2, "0")}` });
-    expect(await searchPrereqCandidates(db, a.actor, { ticketId: self.id })).toHaveLength(20);
   });
 });
 

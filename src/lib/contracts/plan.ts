@@ -6,6 +6,7 @@
  *  - Onaylı roadmap'in basamakları değişirse roadmap yeniden onaya düşer (status → submitted).
  *  - Bağımlılık alanlar arası kurulabilir. Bağımlılığı, BEKLEYEN (bağımlı) ticket'ın alanını yöneten kişi kurar/kaldırır.
  *  - Sprintleri ana yönetici elle açar ve başlatır.
+ * Aşama 8 (2026-11-29): plan panosu — kart = basamak = iş; satır/kol yerleşimi, kopya sayısı, onayda ticket eşitleme.
  */
 import { z } from "zod";
 
@@ -130,6 +131,8 @@ export const addStepSchema = z.object({
   title,
   description: longText.default(""),
   goalId: id.nullable().default(null),
+  /** Aşama 8: kol (0 = ana kol). En fazla mevcut kol sayısı; fazlası yeni kol açar. */
+  lane: z.number().int().min(0).max(19).default(0),
 });
 export const updateStepSchema = z.object({
   stepId: id,
@@ -138,13 +141,14 @@ export const updateStepSchema = z.object({
   goalId: id.nullable().default(null),
 });
 export const stepIdSchema = z.object({ stepId: id });
-/**
- * Aşama 7.4: basamağın önceki basamakla ilişkisi (paralel / sıralı). Basamak değişikliği sayılır:
- * onaylı roadmap yeniden onaya düşer. İlk basamakta anlamsızdır (yok sayılır, ama saklanır).
- */
-export const setStepRelationSchema = z.object({ stepId: id, afterPrevious: z.boolean() });
-/** Roadmap'in tüm basamak kimlikleri, yeni sırayla. */
-export const reorderStepsSchema = z.object({ roadmapId: id, stepIds: z.array(id).min(1) });
+/** Aşama 8: kartı (satır, kol) hücresine taşır; hedef doluysa o koldaki alttakiler kayar. */
+export const moveStepSchema = z.object({
+  stepId: id,
+  row: z.number().int().min(0),
+  lane: z.number().int().min(0).max(19),
+});
+/** Aşama 8: kopya sayısı (aynı iş N kişiye). */
+export const setStepCopiesSchema = z.object({ stepId: id, copies: z.number().int().min(1).max(20) });
 export const roadmapRefSchema = z.object({ areaId: id, sprintId: id });
 export const roadmapIdSchema = z.object({ roadmapId: id });
 export const returnRoadmapSchema = z.object({
@@ -162,18 +166,9 @@ export const createTicketSchema = z.object({
 export const updateTicketSchema = z.object({ ticketId: id, title, description: longText.default("") });
 export const ticketIdSchema = z.object({ ticketId: id });
 export const publishTicketsSchema = z.object({ ticketIds: z.array(id).min(1).max(500) });
-export const ticketPositionSchema = z.object({
-  ticketId: id,
-  x: z.number().finite(),
-  y: z.number().finite(),
-});
 export const dependencySchema = z
   .object({ ticketId: id, dependsOnId: id })
   .refine((v) => v.ticketId !== v.dependsOnId, { message: "Ticket kendine bağlanamaz.", path: ["dependsOnId"] });
-export const searchPrereqSchema = z.object({
-  ticketId: id,
-  query: z.string().trim().max(100).default(""),
-});
 
 /* ------------------------------------------------------------------ */
 /* Çıktı tipleri                                                       */
@@ -211,17 +206,31 @@ export type SprintRow = {
 
 export type GoalRow = { id: string; sprintId: string; areaId: string; title: string; requirements: string };
 
+export type StepTicket = {
+  id: string;
+  status: TicketStatus;
+  /** Teklif edilen / alan kişi (varsa). */
+  assigneeName: string | null;
+  /** Havuzda ve ön koşulları bitmiş. */
+  takeable: boolean;
+  /** Bitmemiş ön koşul sayısı. */
+  blockedCount: number;
+};
+
 export type StepRow = {
   id: string;
+  /** Satır (0 tabanlı). */
   position: number;
+  /** Kol (0 = ana kol). */
+  lane: number;
+  copies: number;
   title: string;
   description: string;
   goalId: string | null;
-  ticketCount: number;
-  /** Aşama 7.4: true = önceki basamaktan sonra (sıralı), false = paralel. */
-  afterPrevious: boolean;
-  /** Bu basamaktan oluşmuş, iptal edilmemiş ilk ticket'ın durumu (yoksa null) — roadmap'te görünürlük için. */
-  ticket: { id: string; status: TicketStatus; takeable: boolean; blockedCount: number } | null;
+  /** Panodan hesaplanan ön koşul kartı (çizgi için). */
+  prerequisiteStepId: string | null;
+  /** İptal edilmemiş ticket'lar, oluşturulma sırasıyla. */
+  tickets: StepTicket[];
 };
 
 export type RoadmapView = {
@@ -278,13 +287,9 @@ export type TicketRow = {
   dependents: TicketRef[];
 };
 
-/** Bağımlılık düzenleyicisinde gösterilen, alan dışından gelen ön koşul düğümleri. */
+/** Ticket'lar sekmesi (salt liste). */
 export type AreaTicketsView = {
   tickets: TicketRow[];
-  /** Bu alandaki ticket'ların başka alanlardaki ön koşulları (salt okunur düğümler). */
-  externalPrerequisites: TicketRef[];
-  /** Ticket'lara bölmeye hazır basamaklar (roadmap onaylıysa). */
-  steps: StepRow[];
   roadmapStatus: RoadmapStatus | null;
   canEdit: boolean;
 };
