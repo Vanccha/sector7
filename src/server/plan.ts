@@ -206,22 +206,13 @@ async function lockRoadmap(tx: DbOrTx, roadmapId: string): Promise<RoadmapRow> {
   return rm;
 }
 
-/** Basamak değişikliği sonrası: onaylı roadmap yeniden onaya düşer. */
-async function resubmitIfApproved(tx: DbOrTx, rm: RoadmapRow, actorId: string) {
+/**
+ * Basamak değişikliği sonrası: onaylı roadmap onaylı kalır (yeniden onay yok), ticket'lar aynı transaction'da eşitlenir.
+ * Çağıran önce lockRoadmap ile roadmap satırını kilitlemiş olmalı.
+ */
+async function syncIfApproved(tx: DbOrTx, rm: RoadmapRow, actorId: string) {
   if (rm.status !== "approved") return;
-  const now = new Date();
-  await tx
-    .update(roadmaps)
-    .set({ status: "submitted", submittedAt: now, reviewNote: null, updatedAt: now })
-    .where(eq(roadmaps.id, rm.id));
-  await audit(tx, {
-    actorId,
-    action: "roadmap.resubmit",
-    entityType: "roadmap",
-    entityId: rm.id,
-    areaId: rm.areaId,
-    data: { sprintId: rm.sprintId },
-  });
+  await syncRoadmapTickets(tx, rm.id, actorId);
 }
 
 async function assertGoalBelongs(tx: DbOrTx, goalId: string | null, areaId: string, sprintId: string) {
@@ -276,7 +267,7 @@ export async function addStep(db: DB, actor: Actor | null, raw: unknown): Promis
       areaId: rm.areaId,
       data: { roadmapId: rm.id, title: input.title, row: cell.position, lane: cell.lane },
     });
-    await resubmitIfApproved(tx, rm, a.id);
+    await syncIfApproved(tx, rm, a.id);
     return s;
   });
 }
@@ -312,7 +303,7 @@ export async function updateStep(db: DB, actor: Actor | null, raw: unknown): Pro
       areaId: ctx.areaId,
       data: { roadmapId: rm.id, title: input.title },
     });
-    await resubmitIfApproved(tx, rm, ctx.actor.id);
+    await syncIfApproved(tx, rm, ctx.actor.id);
   });
 }
 
@@ -369,7 +360,7 @@ export async function moveStep(db: DB, actor: Actor | null, raw: unknown): Promi
         to: { row: to?.position, lane: to?.lane },
       },
     });
-    await resubmitIfApproved(tx, rm, ctx.actor.id);
+    await syncIfApproved(tx, rm, ctx.actor.id);
   });
 }
 
@@ -395,7 +386,7 @@ export async function setStepCopies(db: DB, actor: Actor | null, raw: unknown): 
       areaId: ctx.areaId,
       data: { roadmapId: rm.id, from: cur.copies, to: input.copies },
     });
-    await resubmitIfApproved(tx, rm, ctx.actor.id);
+    await syncIfApproved(tx, rm, ctx.actor.id);
   });
 }
 
@@ -440,7 +431,7 @@ export async function deleteStep(db: DB, actor: Actor | null, raw: unknown): Pro
     });
     const rest = await loadLayout(tx, rm.id);
     await applyLayout(tx, rest, normalize(rest));
-    await resubmitIfApproved(tx, rm, ctx.actor.id);
+    await syncIfApproved(tx, rm, ctx.actor.id);
   });
 }
 

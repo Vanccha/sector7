@@ -35,7 +35,9 @@ Ticket düzeyi: kartın her ticket'ı, ön koşul kartının **iptal edilmemiş 
 
 ## Sunucu (`src/server/plan.ts`, `src/server/tickets.ts`)
 
-Pano işlemleri (alan yöneticisi / ana yönetici, `canEdit`). Onaylı roadmap'te herhangi bir pano değişikliği → `submitted` (yeniden onay), mevcut kural:
+Pano işlemleri (alan yöneticisi / ana yönetici, `canEdit`). **Onay kuralı (geliştirici kararı, 2026-11-29):** roadmap yalnız sprintte ilk kez oluşturulurken bir kez onaya gider. Onaylandıktan sonra pano değişiklikleri yeniden onay istemez: onaylı (`approved`) roadmap'te `addStep/updateStep/moveStep/setStepCopies/deleteStep` aynı transaction'da `syncRoadmapTickets` çalıştırır (yeni kart → taslak ticket, kopya artış/azalışı, başlık güncelleme, kimse almamış ticket'ların bağlarının panodan yeniden kurulması). `roadmap.resubmit` denetimi artık yazılmaz (eski kayıtlar için etiket kalır). Taslak/geri gönderilmiş/onay bekleyen roadmap'te ticket yoktur, değişiklik serbesttir ve durum değişmez. Kilit sırası: önce roadmap satırı `FOR UPDATE`, sonra ticket satırları, sonra `ticket_dependencies` advisory kilidi.
+
+Pano işlemleri:
 - `addStep({ areaId, sprintId, title, description, goalId, lane })` → kolun en altına (kol yoksa yeni kol; `lane` en fazla mevcut kol sayısı).
 - `updateStep({ stepId, title, description, goalId })` — aynen.
 - `moveStep({ stepId, row, lane })` → hedef hücre doluysa o koldaki `>= row` kartlar bir aşağı kayar; sonra normalize. `lane` en fazla mevcut kol sayısı (yeni kol açar).
@@ -43,7 +45,7 @@ Pano işlemleri (alan yöneticisi / ana yönetici, `canEdit`). Onaylı roadmap't
 - `deleteStep({ stepId })` → kartın ticket'ları varsa: hepsi `draft/available/returned_to_pool/cancelled` ise iptal edilir ve `roadmap_step_id` null'lanır, kart silinir; başlamış ticket varsa hata ("Bu kartın işi başlamış; önce ticket'ı iptal et.").
 - Kaldırılanlar: `reorderSteps`, `setStepRelation`.
 
-Onay (`approveRoadmap`) aynı transaction'da roadmap'i ticket'larla **eşitler** (`syncRoadmapTickets`, ayrıca dışa açık):
+Onay (`approveRoadmap`) ve onaylı roadmap'teki her pano işlemi aynı transaction'da roadmap'i ticket'larla **eşitler** (`syncRoadmapTickets`, ayrıca dışa açık):
 - Her kart: iptal edilmemiş ticket sayısı < `copies` → eksik kadar `draft` ticket (başlık = kart başlığı; kopya > 1 ise sona ` (2/3)` gibi ek). Fazlaysa fazlası, en yeniden başlayarak, kimse almamışsa (`draft/available/returned_to_pool`) iptal edilir; iptal edilemeyen fazlalık kalır.
 - Kimse almamış ticket'ların başlık/açıklaması karttan güncellenir.
 - Kimse almamış ticket'ların ön koşulları silinip panodan yeniden kurulur (`pg_advisory_xact_lock` ile, `insertDependencyTx`, denetimde `auto: true`). Başlamış ticket'ların bağları elle değiştirilmez.

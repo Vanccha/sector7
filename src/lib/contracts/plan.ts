@@ -3,7 +3,8 @@
  * Kurallar ve tipler burada; uygulama src/server/{areas,sprints,plan,tickets,dependencies}.ts.
  * Geliştirici kararları (2026-11-18):
  *  - Ön koşul "bitti" = teslim edildi (submitted) ya da sonrası (evaluated). İptal edilen ön koşul engel olmaz.
- *  - Onaylı roadmap'in basamakları değişirse roadmap yeniden onaya düşer (status → submitted).
+ *  - (Aşama 8 ile değişti) Roadmap yalnız ilk kez oluşturulurken bir kez onaya gider; onaylandıktan sonra pano
+ *    değişiklikleri yeniden onay istemez, ticket'lara aynı işlemde yansır (syncRoadmapTickets).
  *  - Bağımlılık alanlar arası kurulabilir. Bağımlılığı, BEKLEYEN (bağımlı) ticket'ın alanını yöneten kişi kurar/kaldırır.
  *  - Sprintleri ana yönetici elle açar ve başlatır.
  * Aşama 8 (2026-11-29): plan panosu — kart = basamak = iş; satır/kol yerleşimi, kopya sayısı, onayda ticket eşitleme.

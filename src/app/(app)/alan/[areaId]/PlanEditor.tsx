@@ -102,7 +102,7 @@ export function PlanEditor({ plan }: { plan: AreaPlan }) {
         )}
         {roadmap.status === "approved" && (
           <div className="notice notice--ok" role="status">
-            <p className={styles.text}>Roadmap onaylandı; kartlar ticket olarak açıldı. Kartları değiştirirsen yeniden onaya gider.</p>
+            <p className={styles.text}>Roadmap onaylandı. Kartlarda yaptığın değişiklikler ticket&apos;lara hemen yansır.</p>
           </div>
         )}
         {roadmap.status === "submitted" && (
@@ -665,7 +665,7 @@ function StepCard({
           {confirming && (
             <div className="notice" role="group" aria-label="Silme onayı">
               <p className={styles.text}>
-                Bu kart silinecek; kimse almamış ticket&apos;ları iptal edilir. Onaylı roadmap ise yeniden onaya gider.
+                Bu kart silinecek; kimse almamış ticket&apos;ları iptal edilir.
               </p>
               <div className={styles.actions}>
                 <button

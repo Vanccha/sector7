@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
-import { goals, roadmapSteps } from "../../src/db/schema";
+import { goals, roadmapSteps, tickets } from "../../src/db/schema";
 import {
   addStep,
   approveRoadmap,
@@ -191,35 +191,38 @@ describe("yeniden onay kuralı", () => {
     return { sprint, m, roadmap, steps };
   }
 
-  it("basamak ekleme onaylı roadmap'i submitted yapar ve roadmap.resubmit kaydı düşer", async () => {
+  it("basamak ekleme onaylı roadmap'i onaylı bırakır, yeni basamak için taslak ticket açar", async () => {
     const { sprint, m, roadmap } = await approved();
-    await addStep(db, m.actor, { areaId: m.area.id, sprintId: sprint.id, title: "Yeni" });
-    expect((await getRoadmap(roadmap.id)).status).toBe("submitted");
-    expect(await auditRows("roadmap.resubmit", roadmap.id)).toHaveLength(1);
+    const { id } = await addStep(db, m.actor, { areaId: m.area.id, sprintId: sprint.id, title: "Yeni" });
+    expect((await getRoadmap(roadmap.id)).status).toBe("approved");
+    expect(await auditRows("roadmap.resubmit", roadmap.id)).toHaveLength(0);
+    const rows = await db.select().from(tickets).where(eq(tickets.roadmapStepId, id));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.status).toBe("draft");
   });
 
-  it("basamak düzenleme yeniden onaya düşürür", async () => {
+  it("basamak düzenleme onaylı kalır", async () => {
     const { m, roadmap, steps } = await approved();
     await updateStep(db, m.actor, { stepId: steps[0]!.id, title: "A değişti" });
-    expect((await getRoadmap(roadmap.id)).status).toBe("submitted");
-    expect(await auditRows("roadmap.resubmit", roadmap.id)).toHaveLength(1);
+    expect((await getRoadmap(roadmap.id)).status).toBe("approved");
+    expect(await auditRows("roadmap.resubmit", roadmap.id)).toHaveLength(0);
   });
 
-  it("basamak silme yeniden onaya düşürür", async () => {
+  it("basamak silme onaylı kalır", async () => {
     const { m, roadmap, steps } = await approved();
     await deleteStep(db, m.actor, { stepId: steps[2]!.id });
-    expect((await getRoadmap(roadmap.id)).status).toBe("submitted");
-    expect(await auditRows("roadmap.resubmit", roadmap.id)).toHaveLength(1);
+    expect((await getRoadmap(roadmap.id)).status).toBe("approved");
+    expect(await auditRows("roadmap.resubmit", roadmap.id)).toHaveLength(0);
   });
 
-  it("taşıma yeniden onaya düşürür", async () => {
+  it("taşıma onaylı kalır", async () => {
     const { m, roadmap, steps } = await approved();
     await moveStep(db, m.actor, { stepId: steps[2]!.id, row: 0, lane: 0 });
-    expect((await getRoadmap(roadmap.id)).status).toBe("submitted");
-    expect(await auditRows("roadmap.resubmit", roadmap.id)).toHaveLength(1);
+    expect((await getRoadmap(roadmap.id)).status).toBe("approved");
+    expect(await auditRows("roadmap.resubmit", roadmap.id)).toHaveLength(0);
   });
 
-  it("onaylı olmayan roadmap'te değişiklik status'u değiştirmez ve resubmit kaydı düşmez", async () => {
+  it("onaylı olmayan roadmap'te değişiklik status'u değiştirmez", async () => {
     const sprint = await makeActiveSprint();
     const m = await makeManagerActor();
     const { roadmap, steps } = await setupApprovedRoadmap({ areaId: m.area.id, sprintId: sprint.id, status: "draft" });
