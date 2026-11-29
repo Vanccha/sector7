@@ -21,7 +21,6 @@ import {
   moveStepAction,
   setStepCopiesAction,
   submitRoadmapAction,
-  unpublishTicketAction,
   updateGoalAction,
   updateStepAction,
 } from "./actions";
@@ -103,7 +102,7 @@ export function PlanEditor({ plan }: { plan: AreaPlan }) {
         )}
         {roadmap.status === "approved" && (
           <div className="notice notice--ok" role="status">
-            <p className={styles.text}>Roadmap onaylandı; kartlar ticket olarak açıldı. Kartları değiştirirsen yeniden onaya gider.</p>
+            <p className={styles.text}>Roadmap onaylandı. Kartlarda yaptığın değişiklikler ticket&apos;lara hemen yansır.</p>
           </div>
         )}
         {roadmap.status === "submitted" && (
@@ -589,6 +588,7 @@ function StepCard({
       {branchFrom && <p className={styles.branchNote}>Dal: «{branchFrom}» işinden sonra, paralel</p>}
       {step.description && <p className={styles.cardDesc}>{step.description}</p>}
       {goalTitle && <span className="chip">Hedef: {goalTitle}</span>}
+      {step.copies === 0 && <p className={styles.cardDesc}>İptal edildi</p>}
 
       {step.tickets.length > 0 && (
         <ul className={styles.tickets} aria-label="Ticket'lar">
@@ -665,7 +665,7 @@ function StepCard({
           {confirming && (
             <div className="notice" role="group" aria-label="Silme onayı">
               <p className={styles.text}>
-                Bu kart silinecek; kimse almamış ticket&apos;ları iptal edilir. Onaylı roadmap ise yeniden onaya gider.
+                Bu kart silinecek; kimse almamış ticket&apos;ları iptal edilir.
               </p>
               <div className={styles.actions}>
                 <button
@@ -694,7 +694,6 @@ function TicketItem({ ticket: t, canEdit }: { ticket: StepTicket; canEdit: boole
   const { pending, error, act } = useAct();
   const [confirming, setConfirming] = useState(false);
   const unassigned = t.status === "draft" || t.status === "available" || t.status === "returned_to_pool";
-  const inPool = t.status === "available" || t.status === "returned_to_pool";
   return (
     <div className={styles.ticket}>
       <Link href={`/ticket/${t.id}`} className={styles.ticketLink}>
@@ -713,16 +712,6 @@ function TicketItem({ ticket: t, canEdit }: { ticket: StepTicket; canEdit: boole
               Aktif et
             </button>
           )}
-          {inPool && (
-            <button
-              type="button"
-              className="btn-line"
-              disabled={pending}
-              onClick={() => act(() => unpublishTicketAction({ ticketId: t.id }))}
-            >
-              Havuzdan çek
-            </button>
-          )}
           {confirming ? (
             <>
               <button
@@ -731,7 +720,7 @@ function TicketItem({ ticket: t, canEdit }: { ticket: StepTicket; canEdit: boole
                 disabled={pending}
                 onClick={() => act(() => cancelTicketAction({ ticketId: t.id }), () => setConfirming(false), () => setConfirming(false))}
               >
-                Evet, çıkar
+                Evet, iptal et
               </button>
               <button type="button" className="btn-ghost" disabled={pending} onClick={() => setConfirming(false)}>
                 Vazgeç
@@ -739,7 +728,7 @@ function TicketItem({ ticket: t, canEdit }: { ticket: StepTicket; canEdit: boole
             </>
           ) : (
             <button type="button" className="btn-ghost" disabled={pending} onClick={() => setConfirming(true)}>
-              Çıkar
+              İptal
             </button>
           )}
         </div>

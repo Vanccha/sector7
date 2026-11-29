@@ -1,5 +1,5 @@
 /** Ticket'lar: basamaklardan oluşturma, düzenleme, iptal, yayınlama, listeleme. */
-import { and, asc, count, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import type { DB, DbOrTx } from "@/db";
 import { roadmaps, roadmapSteps, tickets } from "@/db/schema";
 import { audit } from "@/lib/audit";
@@ -173,8 +173,8 @@ export async function cancelTicket(db: DB, actor: Actor | null, raw: { ticketId:
     const { actor: a } = await requireAreaEditor(tx, actor, t.areaId);
     assertSprintOpen(await getSprintOrThrow(tx, t.sprintId));
     if (!isTicketEditable(t.status)) throw invalidState("Bu ticket artık iptal edilemez.");
-    // Aşama 8: kartın ticket'ını çıkarmak kopya sayısını düşürür (yeniden onayda iş geri gelmez);
-    // roadmap yeniden onaya düşmez. Tek kopyalı kartın tek canlı ticket'ı çıkarılamaz (kart silinmeli).
+    // Aşama 8: kartın ticket'ını iptal etmek kopya sayısını 1 düşürür (en az 0; yeniden onayda iş
+    // geri gelmez); roadmap yeniden onaya düşmez.
     if (t.roadmapStepId) {
       const [step] = await tx
         .select({ id: roadmapSteps.id, copies: roadmapSteps.copies })
@@ -182,24 +182,16 @@ export async function cancelTicket(db: DB, actor: Actor | null, raw: { ticketId:
         .where(eq(roadmapSteps.id, t.roadmapStepId))
         .for("update")
         .limit(1);
-      if (step) {
-        const [live] = await tx
-          .select({ n: count() })
-          .from(tickets)
-          .where(and(eq(tickets.roadmapStepId, step.id), ne(tickets.status, "cancelled")));
-        if (step.copies > 1) {
-          await tx.update(roadmapSteps).set({ copies: step.copies - 1 }).where(eq(roadmapSteps.id, step.id));
-          await audit(tx, {
-            actorId: a.id,
-            action: "roadmap.step_copies",
-            entityType: "roadmap_step",
-            entityId: step.id,
-            areaId: t.areaId,
-            data: { from: step.copies, to: step.copies - 1, auto: true, ticketId: t.id },
-          });
-        } else if (Number(live?.n ?? 0) <= 1) {
-          throw invalidState("Tek kopyalı kartın işini kaldırmak için kartı sil.");
-        }
+      if (step && step.copies > 0) {
+        await tx.update(roadmapSteps).set({ copies: step.copies - 1 }).where(eq(roadmapSteps.id, step.id));
+        await audit(tx, {
+          actorId: a.id,
+          action: "roadmap.step_copies",
+          entityType: "roadmap_step",
+          entityId: step.id,
+          areaId: t.areaId,
+          data: { from: step.copies, to: step.copies - 1, auto: true, ticketId: t.id },
+        });
       }
     }
     await tx.update(tickets).set({ status: "cancelled", updatedAt: new Date() }).where(eq(tickets.id, t.id));
@@ -250,31 +242,5 @@ export async function publishTickets(
       });
     }
     return { published: rows.length };
-  });
-}
-
-/** Havuzdan çek: havuzdaki (kimsenin almadığı) ticket taslağa döner. */
-export async function unpublishTicket(db: DB, actor: Actor | null, raw: { ticketId: string }) {
-  const input = ticketIdSchema.parse(raw);
-  await db.transaction(async (tx) => {
-    const t = await lockTicket(tx, input.ticketId);
-    const { actor: a } = await requireAreaEditor(tx, actor, t.areaId);
-    assertSprintOpen(await getSprintOrThrow(tx, t.sprintId));
-    if (!isInPool(t.status)) {
-      throw invalidState("Yalnız havuzdaki ticket havuzdan çekilebilir; teklif edilmiş ya da alınmış olamaz.");
-    }
-    await tx
-      .update(tickets)
-      .set({ status: "draft", assigneeId: null, updatedAt: new Date() })
-      .where(eq(tickets.id, t.id));
-    await audit(tx, {
-      actorId: a.id,
-      action: "ticket.unpublish",
-      entityType: "ticket",
-      entityId: t.id,
-      areaId: t.areaId,
-      ticketId: t.id,
-      data: { previousStatus: t.status },
-    });
   });
 }

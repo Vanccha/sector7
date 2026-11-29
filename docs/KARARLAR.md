@@ -62,7 +62,7 @@ Kısa, tarihli teknik kararlar. Sonraki oturumlar buradan başlar. İş kurallar
 
 ### Geliştiricinin verdiği iş kuralı kararları
 - Ön koşul **teslim edilince** (`submitted`) bitmiş sayılır; değerlendirme beklenmez.
-- Onaylı roadmap'in basamakları değişirse (ekle/düzenle/sil/sırala) roadmap **yeniden onaya** düşer (`approved → submitted`). Mevcut ticket'lar etkilenmez. Hedeflerin düzenlenmesi roadmap durumunu değiştirmez.
+- Onaylı roadmap'in basamakları değişirse (ekle/düzenle/sil/sırala) roadmap **yeniden onaya** düşer (`approved → submitted`). Mevcut ticket'lar etkilenmez. **[Aşama 8 ile geçersiz: bkz. Aşama 8.]** Hedeflerin düzenlenmesi roadmap durumunu değiştirmez.
 - Bağımlılık **alanlar arası** kurulabilir. Bağlantıyı, bekleyen (bağımlı) ticket'ın alanını yöneten kişi (ya da ana yönetici) kurar ve kaldırır; ön koşul herhangi bir alandan olabilir.
 - Sprintleri **ana yönetici elle** açar ve başlatır. Aynı anda tek aktif sprint; kapanış Aşama 3'te.
 
@@ -200,7 +200,7 @@ Kısa, tarihli teknik kararlar. Sonraki oturumlar buradan başlar. İş kurallar
 
 ### 7.4 Roadmap ilişkileri ve otomatik havuz
 - Roadmap basamakları tutamaçtan **sürükle-bırak** ile sıralanır (Pointer Events, dokunmatik + klavye: Boşluk al/bırak, oklar, Esc; `aria-live`). Yeni bağımlılık eklenmedi.
-- Her basamak önceki basamakla ilişkisini taşır: `roadmap_steps.after_previous` (göç 0004) — **Paralel** (false) / **Öncekinden sonra** (true). İlişki değişikliği basamak değişikliğidir: onaylı roadmap yeniden onaya düşer.
+- Her basamak önceki basamakla ilişkisini taşır: `roadmap_steps.after_previous` (göç 0004) — **Paralel** (false) / **Öncekinden sonra** (true). İlişki değişikliği basamak değişikliğidir: onaylı roadmap yeniden onaya düşer. **[Aşama 8 ile geçersiz.]**
 - Ticket'lara bölerken sıralı basamağın yeni ticket'ı, hemen önceki basamağın iptal edilmemiş ticket'ına otomatik ön koşulla bağlanır (`insertDependencyTx`, denetimde `auto: true`); önceki basamakta ticket yoksa daha geriye bakılmaz. Sonrasında ilişkilerin **tek kaynağı ticket bağımlılıkları**; mevcut ticket'lar basamak ilişkisi değişince etkilenmez.
 - Bağlantı yok = paralel. Düzenleyicide kenara tıklayınca "Paralel yap" (= bağlantıyı kaldır). Yayınlanan ama ön koşulu bitmemiş ticket havuzdadır, kimseye düşmez; ön koşul teslim/iptal edilince kendiliğinden alınabilir olur ve herhangi biri çekebilir (atama yok; "paslama" = havuzdan başkasının alabilmesi).
 - Görünürlük: basamakta ve ticket listesinde/düzenleyicide durum çipleri (Taslak / Bekliyor · N ön koşul / Alınabilir / …), "Bitince açılacak" (`TicketRow.dependents`). Plan, ticket listesi ve düzenleyici `tickets` olayıyla canlı yenilenir; bağımlılık ekle/kaldır da olay yayınlar.
@@ -236,3 +236,9 @@ Kısa, tarihli teknik kararlar. Sonraki oturumlar buradan başlar. İş kurallar
 - Bir kişinin aynı anda en fazla bir aktif ticket'ı olur (`IN_PROGRESS_STATUSES`); bekleyen teklif de yeni istemeyi engeller (istek o teklifi döndürür). Teslim edince serbest. PROMPT.md güncellendi.
 - Sunucu: `requestTicket` (doğrudan atama dahil) ve `acceptOffer` kişi başına istek kilidi (`ticket-request:<userId>`) içinde `assertActiveLimit` ile denetler; eşzamanlı istekler sıraya girer. DB kısıtı eklenmedi (fikstürler ve eski veri; uygulama düzeyi kilit yeterli). Arayüzde "Kıvılcım çak" pasif + `ACTIVE_LIMIT_MESSAGE`.
 - Lokal dev DB'de kuralı aşan iki demo kişinin (demo.uye1, demo.uye2) fazla ticket'ları havuza döndürüldü.
+
+## Aşama 8 — Plan panosu (2026-11-29)
+Ayrıntı: `docs/ASAMA-8-SADELESTIRME.md`.
+- Plan kartlı pano: kart = roadmap basamağı = iş; satır/kol yerleşimi, kopya sayısı (+). Onayda ticket'lar taslak olarak kendiliğinden açılır, bağımlılıklar panodan kurulur; yöneticiye "Aktif et / İptal" kalır.
+- **Roadmap yalnız ilk oluşturulurken bir kez onaya gider.** Onaylandıktan sonra pano değişiklikleri yeniden onay istemez, aynı transaction'da ticket'lara yansır (`syncRoadmapTickets`). Aşama 2'deki "onaylı roadmap'in basamakları değişirse yeniden onaya düşer" kararı geçersizdir.
+- Aşama 7.4'teki `after_previous` (Paralel / Öncekinden sonra), "ticket'lara böl" adımı ve bağımlılık editörü geçersizdir: ilişki panodan (kol/satır) türetilir, ticket'lar onayda otomatik açılır. Eski bölümler tarihçe olarak durur.
