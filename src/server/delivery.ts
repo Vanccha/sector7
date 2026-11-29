@@ -59,7 +59,7 @@ export async function loadSubmissionPullRequests(
 export type UploadInput = { name: string; type: string; size: number; arrayBuffer(): Promise<ArrayBuffer> };
 
 function uploadRoot(): string {
-  return path.resolve(process.env.UPLOAD_DIR || "./uploads");
+  return path.resolve(/*turbopackIgnore: true*/ process.env.UPLOAD_DIR || "./uploads");
 }
 
 /** Kök dizinin dışına çıkmayan mutlak yol; çıkıyorsa null. */

@@ -106,6 +106,7 @@ export function BottomNav({ name, roles, showAreas, isMainAdmin }: Props) {
     const active = href === "/" ? path === "/" : path.startsWith(href);
     return (
       <Link
+        prefetch={false}
         key={href}
         href={href}
         className="bottom-nav__item"
@@ -160,23 +161,24 @@ export function BottomNav({ name, roles, showAreas, isMainAdmin }: Props) {
                 Kapat
               </button>
             </div>
-            <Link href="/profil" className="menu-sheet__link" aria-current={path.startsWith("/profil") ? "page" : undefined}>
+            <Link prefetch={false} href="/profil" className="menu-sheet__link" aria-current={path.startsWith("/profil") ? "page" : undefined}>
               Profil
             </Link>
-            <Link href="/sema" className="menu-sheet__link" aria-current={path.startsWith("/sema") ? "page" : undefined}>
+            <Link prefetch={false} href="/sema" className="menu-sheet__link" aria-current={path.startsWith("/sema") ? "page" : undefined}>
               Şema
             </Link>
             {showAreas && (
-              <Link href="/alan" className="menu-sheet__link" aria-current={path.startsWith("/alan") ? "page" : undefined}>
+              <Link prefetch={false} href="/alan" className="menu-sheet__link" aria-current={path.startsWith("/alan") ? "page" : undefined}>
                 Alanlarım
               </Link>
             )}
             {isMainAdmin && (
-              <Link href="/yonetim" className="menu-sheet__link" aria-current={path.startsWith("/yonetim") ? "page" : undefined}>
+              <Link prefetch={false} href="/yonetim" className="menu-sheet__link" aria-current={path.startsWith("/yonetim") ? "page" : undefined}>
                 Yönetim
               </Link>
             )}
             <Link
+              prefetch={false}
               href="/bildirimler/tercihler"
               className="menu-sheet__link"
               aria-current={path.startsWith("/bildirimler/tercihler") ? "page" : undefined}

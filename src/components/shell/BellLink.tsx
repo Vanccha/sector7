@@ -10,6 +10,7 @@ export function BellLink() {
   const path = usePathname();
   return (
     <Link
+      prefetch={false}
       href="/bildirimler"
       aria-label={`Bildirimler, ${n} okunmamış`}
       aria-current={path.startsWith("/bildirimler") ? "page" : undefined}

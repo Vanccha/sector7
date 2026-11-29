@@ -1,8 +1,7 @@
 "use client";
-import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Dugum, NODE_SIZES } from "@/components/schema/Dugum";
-import { useLiveEvents } from "@/components/realtime/live";
+import { useLiveRefreshAll } from "@/components/plan/useLiveRefresh";
 import type { LiveMap, LiveMapLink } from "@/lib/contracts/live-map";
 import { layoutLiveMap } from "@/lib/live-map-layout";
 import styles from "./sema.module.css";
@@ -38,21 +37,8 @@ function TicketList({ links }: { links: LiveMapLink[] }) {
 }
 
 export function LiveMapView({ map }: { map: LiveMap }) {
-  const router = useRouter();
-
-  // Canlılık: ticket/yeniden bağlanma olaylarında ~1 sn debounce ile yenile.
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useLiveEvents((e) => {
-    if (e.kind !== "tickets" && e.kind !== "ready") return;
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => router.refresh(), 1000);
-  });
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current);
-    },
-    [],
-  );
+  // Canlılık: tüm alanların ticket olayları / yeniden bağlanma (debounce, gizli sekmede bekler).
+  useLiveRefreshAll();
 
   // Masaüstü tuval genişliği.
   const hostRef = useRef<HTMLDivElement>(null);

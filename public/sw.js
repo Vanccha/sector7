@@ -1,6 +1,6 @@
 /* AllSpark service worker: push bildirimi + çevrimdışı sayfa.
    Oturumlu HTML ve API yanıtları ASLA önbelleğe alınmaz (kişisel veri). */
-const CACHE = "allspark-v1";
+const CACHE = "allspark-v2";
 const OFFLINE_URL = "/offline.html";
 
 self.addEventListener("install", (event) => {
@@ -17,6 +17,7 @@ self.addEventListener("activate", (event) => {
     (async () => {
       const keys = await caches.keys();
       await Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)));
+      if (self.registration.navigationPreload) await self.registration.navigationPreload.enable().catch(() => {});
       await self.clients.claim();
     })(),
   );
@@ -30,7 +31,17 @@ self.addEventListener("fetch", (event) => {
 
   // Gezinme: ağdan; ağ hatasında çevrimdışı sayfa. HTML önbelleğe yazılmaz.
   if (req.mode === "navigate") {
-    event.respondWith(fetch(req).catch(async () => (await caches.match(OFFLINE_URL)) || Response.error()));
+    event.respondWith(
+      (async () => {
+        try {
+          // Navigation preload varsa onu kullan (SW başlangıç gecikmesini paralelleştirir).
+          const pre = await event.preloadResponse;
+          return pre || (await fetch(req));
+        } catch (e) {
+          return (await caches.match(OFFLINE_URL)) || Response.error();
+        }
+      })(),
+    );
     return;
   }
 
