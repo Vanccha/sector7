@@ -1,22 +1,8 @@
 "use client";
-import { useRouter } from "next/navigation";
-import { useEffect, useRef } from "react";
-import { useLiveEvents } from "@/components/realtime/live";
+import { useDebouncedRefresh } from "@/components/plan/useLiveRefresh";
 
-/** Bildirim / yeniden bağlanma olaylarında paneli (en çok 2 sn'de bir) yeniler. */
+/** Bildirim / ticket (tüm alanlar) / yeniden bağlanma olaylarında paneli yeniler (debounce, gizli sekmede bekler). */
 export function LiveRefresh() {
-  const router = useRouter();
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useLiveEvents((e) => {
-    if (e.kind !== "notification" && e.kind !== "ready") return;
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => router.refresh(), 2000);
-  });
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current);
-    },
-    [],
-  );
+  useDebouncedRefresh((e) => e.kind === "notification" || e.kind === "tickets" || e.kind === "ready");
   return null;
 }

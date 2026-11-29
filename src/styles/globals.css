@@ -281,6 +281,7 @@ textarea {
   border: 0;
   color: var(--mut);
   padding-inline: 8px;
+  min-width: var(--tap);
 }
 .btn-ghost:hover {
   color: var(--tx);
@@ -503,7 +504,9 @@ textarea {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  justify-content: center;
   min-height: var(--tap);
+  min-width: var(--tap);
   padding: 0 16px;
   border-bottom: 2px solid var(--line2);
   color: var(--mut);

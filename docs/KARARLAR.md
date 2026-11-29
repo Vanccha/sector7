@@ -242,3 +242,8 @@ Ayrıntı: `docs/ASAMA-8-SADELESTIRME.md`.
 - Plan kartlı pano: kart = roadmap basamağı = iş; satır/kol yerleşimi, kopya sayısı (+). Onayda ticket'lar doğrudan havuza (`available`) kendiliğinden girer, bağımlılıklar panodan kurulur (ön koşulu bitmemiş olan havuzda bekler). **"Aktif et" adımı kalktı** (geliştirici kararı, 2026-11-29): yönetici ticket başına **Pasife al** (`pauseTicket`, `available/returned_to_pool` → `draft`, arayüzde "Pasif") ve **İptal** yapar; pasif ticket **Aktife al** (`publishTickets`) ile havuza döner. Sync pasif ticket'ları kendiliğinden aktif etmez; yalnız başlık/bağ güncellemesi ve fazlalık iptali onları da kapsar.
 - **Roadmap yalnız ilk oluşturulurken bir kez onaya gider.** Onaylandıktan sonra pano değişiklikleri yeniden onay istemez, aynı transaction'da ticket'lara yansır (`syncRoadmapTickets`). Aşama 2'deki "onaylı roadmap'in basamakları değişirse yeniden onaya düşer" kararı geçersizdir.
 - Aşama 7.4'teki `after_previous` (Paralel / Öncekinden sonra), "ticket'lara böl" adımı ve bağımlılık editörü geçersizdir: ilişki panodan (kol/satır) türetilir, ticket'lar onayda otomatik açılır. Eski bölümler tarihçe olarak durur.
+
+## Mobil performans — Paket B (2026-11-30)
+- Font (Saira, `wdth` değişken ekseni) değiştirilmedi: CSS 500–800 ağırlık ve `font-stretch` 112/125% kullanıyor; sabit ağırlıklı statik dosyalar `wdth` eksenini kaybeder ve toplamda daha büyük olur.
+- Service worker: navigation preload eklendi, önbellek adı `allspark-v2`. Oturumlu HTML ve `/api/` hâlâ önbelleğe alınmaz.
+- `allowedDevOrigins` LAN erişimi için eklendi (yalnız dev). `delivery.ts` yol çözümüne `turbopackIgnore` ile tracing uyarısı giderildi.

@@ -31,6 +31,7 @@ export function NavLinks({
         const active = it.exact || it.href === "/" ? path === it.href : path.startsWith(it.href);
         return (
           <Link
+            prefetch={false}
             key={it.href}
             href={`${it.href}${suffix}`}
             className="nav-link"

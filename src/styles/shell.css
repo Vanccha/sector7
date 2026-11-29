@@ -26,6 +26,9 @@
   left: 8px;
   top: -100px;
   z-index: 100;
+  min-height: var(--tap);
+  display: inline-flex;
+  align-items: center;
   padding: 10px 14px;
   background: var(--ac);
   color: var(--on-ac);
@@ -98,6 +101,10 @@
 }
 .app-header__nav {
   display: block;
+}
+.brand {
+  min-height: var(--tap);
+  align-items: center;
 }
 .app-header .brand {
   display: inline-flex;

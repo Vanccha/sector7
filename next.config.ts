@@ -7,6 +7,8 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // Geliştirme sunucusundaki sol alttaki Next.js "N" göstergesini gizler.
   devIndicators: false,
+  // Yalnız dev: LAN'daki telefondan erişim.
+  allowedDevOrigins: ["192.168.0.105", "192.168.*.*"],
 };
 
 export default nextConfig;

@@ -37,6 +37,7 @@ export function AppHeader({ actor, sprint }: { actor: Actor; sprint: SprintView 
             <InstallButton variant="header" />
             <BellLink />
             <Link
+              prefetch={false}
               href="/profil"
               className="app-header__who"
               style={{ color: "inherit", textDecoration: "none", minHeight: 44, justifyContent: "center" }}

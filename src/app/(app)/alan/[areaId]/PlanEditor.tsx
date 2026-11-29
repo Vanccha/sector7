@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useRef, useState, useTransition } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { TicketStateChip } from "@/components/plan/TicketStateChip";
 import { useLiveRefresh } from "@/components/plan/useLiveRefresh";
 import type { ActionResult } from "@/lib/contracts/errors";
@@ -295,7 +295,55 @@ function GoalForm({
 
 /* ------------------------------ Pano ------------------------------ */
 
-type DragState = { id: string; dx: number; dy: number; row: number | null; lane: number | null };
+type DragState = { id: string; row: number | null; lane: number | null };
+type Dir = "up" | "down" | "left" | "right";
+type Target = { row: number; lane: number } | null;
+
+type DragRef = {
+  id: string;
+  sx: number;
+  sy: number;
+  x: number;
+  y: number;
+  active: boolean;
+  row: number | null;
+  lane: number | null;
+  el: HTMLElement | null;
+  raf: number;
+};
+
+function cellAt(x: number, y: number) {
+  for (const el of document.elementsFromPoint(x, y)) {
+    if (!(el instanceof HTMLElement) || el.closest("[data-dragging]")) continue;
+    const c = el.closest<HTMLElement>("[data-row]");
+    if (c && c.dataset.row !== undefined && c.dataset.lane !== undefined) {
+      return { row: Number(c.dataset.row), lane: Number(c.dataset.lane) };
+    }
+  }
+  return null;
+}
+
+/** Kartın ↑↓←→ düğmelerinin hedefleri (null: o yöne taşınamaz). */
+function menuTargets(steps: StepRow[], lanes: number, step: StepRow): Record<Dir, Target> {
+  const inLane = steps.filter((s) => s.lane === step.lane).sort((a, b) => a.position - b.position);
+  const prev = [...inLane].reverse().find((s) => s.position < step.position);
+  const next = inLane.find((s) => s.position > step.position);
+  return {
+    up: prev
+      ? { row: prev.position, lane: step.lane }
+      : step.position > 0
+        ? { row: step.position - 1, lane: step.lane }
+        : null,
+    down: next ? { row: next.position + 1, lane: step.lane } : null,
+    left: step.lane > 0 ? { row: step.position, lane: step.lane - 1 } : null,
+    right: step.lane === lanes - 1 && inLane.length === 1 ? null : { row: step.position, lane: step.lane + 1 },
+  };
+}
+
+function movableMask(steps: StepRow[], lanes: number, step: StepRow) {
+  const t = menuTargets(steps, lanes, step);
+  return (["up", "down", "left", "right"] as const).map((k) => (t[k] ? "1" : "0")).join("");
+}
 
 function Board({ plan }: { plan: AreaPlan }) {
   const { roadmap, goals, canEdit } = plan;
@@ -304,9 +352,7 @@ function Board({ plan }: { plan: AreaPlan }) {
   const [adding, setAdding] = useState<number | null>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
   const [announce, setAnnounce] = useState("");
-  const dragRef = useRef<{ id: string; sx: number; sy: number; active: boolean; row: number | null; lane: number | null } | null>(
-    null,
-  );
+  const dragRef = useRef<DragRef | null>(null);
   const move = useAct();
   useLiveRefresh(() => dragRef.current?.active === true);
 
@@ -331,76 +377,123 @@ function Board({ plan }: { plan: AreaPlan }) {
 
   const dragEnabled = canEdit && !!roadmap.id;
 
-  function moveTo(step: StepRow, row: number, lane: number) {
+  // Kararlı callback'ler en güncel veriyi ref üzerinden okur; böylece memo'lu kartlar boşuna çizilmez.
+  const latest = useRef({ steps, lanes, act: move.act });
+  useLayoutEffect(() => {
+    latest.current = { steps, lanes, act: move.act };
+  });
+
+  const moveTo = useCallback((step: StepRow, row: number, lane: number) => {
     if (row === step.position && lane === step.lane) return;
-    move.act(
+    latest.current.act(
       () => moveStepAction({ stepId: step.id, row, lane }),
       () => setAnnounce(`${step.title} kartı taşındı.`),
     );
-  }
+  }, []);
 
   /** Aynı kolda aşağıdaki kartın üstüne bırakılırsa, onun arkasına girer. */
-  function resolveRow(step: StepRow, row: number, lane: number) {
-    const occupant = byCell.get(`${row}:${lane}`);
+  const resolveRow = useCallback((step: StepRow, row: number, lane: number) => {
+    const occupant = latest.current.steps.find((s) => s.position === row && s.lane === lane);
     if (occupant && occupant.id !== step.id && lane === step.lane && row > step.position) return row + 1;
     return row;
-  }
+  }, []);
 
-  function cellAt(x: number, y: number) {
-    for (const el of document.elementsFromPoint(x, y)) {
-      if (!(el instanceof HTMLElement) || el.closest("[data-dragging]")) continue;
-      const c = el.closest<HTMLElement>("[data-row]");
-      if (c && c.dataset.row !== undefined && c.dataset.lane !== undefined) {
-        return { row: Number(c.dataset.row), lane: Number(c.dataset.lane) };
-      }
+  const onMoveDir = useCallback(
+    (stepId: string, dir: Dir) => {
+      const { steps: ss, lanes: ln } = latest.current;
+      const step = ss.find((s) => s.id === stepId);
+      const t = step ? menuTargets(ss, ln, step)[dir] : null;
+      if (step && t) moveTo(step, t.row, t.lane);
+    },
+    [moveTo],
+  );
+
+  const cancelDrag = useCallback(() => {
+    const d = dragRef.current;
+    dragRef.current = null;
+    if (d) {
+      cancelAnimationFrame(d.raf);
+      if (d.el) d.el.style.transform = "";
     }
-    return null;
-  }
+    setDrag(null);
+  }, []);
 
-  function gripProps(step: StepRow) {
-    return {
-      onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
-        if (!dragEnabled || (e.pointerType === "mouse" && e.button !== 0)) return;
-        e.currentTarget.setPointerCapture(e.pointerId);
-        dragRef.current = { id: step.id, sx: e.clientX, sy: e.clientY, active: false, row: null, lane: null };
-      },
-      onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
-        const d = dragRef.current;
-        if (!d || d.id !== step.id) return;
-        const dx = e.clientX - d.sx;
-        const dy = e.clientY - d.sy;
-        if (!d.active && Math.hypot(dx, dy) < 6) return;
+  const dragId = drag?.id;
+  useEffect(() => {
+    if (!dragId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") cancelDrag();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [dragId, cancelDrag]);
+
+  /** Kare başına en fazla bir kez: hayaleti kaydırır, hedef hücreyi bulur, hücre değiştiyse state günceller. */
+  const flush = useCallback((d: DragRef) => {
+    d.raf = 0;
+    if (dragRef.current !== d) return;
+    if (d.el) d.el.style.transform = `translate(${d.x - d.sx}px, ${d.y - d.sy}px)`;
+    const t = cellAt(d.x, d.y);
+    const row = t?.row ?? null;
+    const lane = t?.lane ?? null;
+    if (row !== d.row || lane !== d.lane) {
+      d.row = row;
+      d.lane = lane;
+      setDrag({ id: d.id, row, lane });
+    }
+  }, []);
+
+  const onGripDown = useCallback((e: React.PointerEvent<HTMLElement>) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const id = e.currentTarget.dataset.stepId;
+    if (!id) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragRef.current = {
+      id,
+      sx: e.clientX,
+      sy: e.clientY,
+      x: e.clientX,
+      y: e.clientY,
+      active: false,
+      row: null,
+      lane: null,
+      el: e.currentTarget.closest<HTMLElement>("article"),
+      raf: 0,
+    };
+  }, []);
+
+  const onGripMove = useCallback(
+    (e: React.PointerEvent<HTMLElement>) => {
+      const d = dragRef.current;
+      if (!d || d.id !== e.currentTarget.dataset.stepId) return;
+      if (!d.active && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 6) return;
+      d.x = e.clientX;
+      d.y = e.clientY;
+      if (!d.active) {
         d.active = true;
-        const t = cellAt(e.clientX, e.clientY);
-        d.row = t?.row ?? null;
-        d.lane = t?.lane ?? null;
-        setDrag({ id: step.id, dx, dy, row: d.row, lane: d.lane });
-      },
-      onPointerUp: () => {
-        const d = dragRef.current;
-        dragRef.current = null;
-        setDrag(null);
-        if (d?.active && d.row !== null && d.lane !== null) moveTo(step, resolveRow(step, d.row, d.lane), d.lane);
-      },
-      onPointerCancel: () => {
-        dragRef.current = null;
-        setDrag(null);
-      },
-    };
-  }
+        setDrag({ id: d.id, row: null, lane: null });
+      }
+      if (!d.raf) d.raf = requestAnimationFrame(() => flush(d));
+    },
+    [flush],
+  );
 
-  function menuMoves(step: StepRow) {
-    const inLane = steps.filter((s) => s.lane === step.lane).sort((a, b) => a.position - b.position);
-    const prev = [...inLane].reverse().find((s) => s.position < step.position);
-    const next = inLane.find((s) => s.position > step.position);
-    return {
-      up: prev ? () => moveTo(step, prev.position, step.lane) : step.position > 0 ? () => moveTo(step, step.position - 1, step.lane) : null,
-      down: next ? () => moveTo(step, next.position + 1, step.lane) : null,
-      left: step.lane > 0 ? () => moveTo(step, step.position, step.lane - 1) : null,
-      right:
-        step.lane === lanes - 1 && inLane.length === 1 ? null : () => moveTo(step, step.position, step.lane + 1),
-    };
-  }
+  const onGripUp = useCallback(
+    (e: React.PointerEvent<HTMLElement>) => {
+      const d = dragRef.current;
+      if (!d || d.id !== e.currentTarget.dataset.stepId) return;
+      if (d.raf) {
+        cancelAnimationFrame(d.raf);
+        flush(d);
+      }
+      dragRef.current = null;
+      if (d.el) d.el.style.transform = "";
+      setDrag(null);
+      const step = latest.current.steps.find((s) => s.id === d.id);
+      if (step && d.active && d.row !== null && d.lane !== null) moveTo(step, resolveRow(step, d.row, d.lane), d.lane);
+    },
+    [flush, moveTo, resolveRow],
+  );
 
   const showExtra = canEdit && steps.length > 0;
   const cols = lanes + (showExtra ? 1 : 0);
@@ -455,10 +548,15 @@ function Board({ plan }: { plan: AreaPlan }) {
                         goalTitle={goals.find((g) => g.id === s.goalId)?.title ?? null}
                         branchFrom={prereq && prereq.lane !== s.lane ? prereq.title : null}
                         canEdit={canEdit}
-                        grip={dragEnabled ? gripProps(s) : null}
-                        dragging={drag?.id === s.id ? drag : null}
-                        moves={menuMoves(s)}
-                        onEdit={() => setEditing(s.id)}
+                        dragEnabled={dragEnabled}
+                        dragging={drag?.id === s.id}
+                        movable={movableMask(steps, lanes, s)}
+                        onGripDown={onGripDown}
+                        onGripMove={onGripMove}
+                        onGripUp={onGripUp}
+                        onGripCancel={cancelDrag}
+                        onMoveDir={onMoveDir}
+                        onEdit={setEditing}
                       />
                     ))}
                 </div>
@@ -515,37 +613,47 @@ function Board({ plan }: { plan: AreaPlan }) {
   );
 }
 
-type Moves = { up: (() => void) | null; down: (() => void) | null; left: (() => void) | null; right: (() => void) | null };
+const ARROWS: { key: Dir; label: string; mark: string }[] = [
+  { key: "up", label: "Yukarı taşı", mark: "↑" },
+  { key: "down", label: "Aşağı taşı", mark: "↓" },
+  { key: "left", label: "Sola taşı", mark: "←" },
+  { key: "right", label: "Sağa taşı", mark: "→" },
+];
 
-function StepCard({
+const StepCard = memo(function StepCard({
   step,
   goalTitle,
   branchFrom,
   canEdit,
-  grip,
+  dragEnabled,
   dragging,
-  moves,
+  movable,
+  onGripDown,
+  onGripMove,
+  onGripUp,
+  onGripCancel,
+  onMoveDir,
   onEdit,
 }: {
   step: StepRow;
   goalTitle: string | null;
   branchFrom: string | null;
   canEdit: boolean;
-  grip: React.HTMLAttributes<HTMLElement> | null;
-  dragging: DragState | null;
-  moves: Moves;
-  onEdit: () => void;
+  dragEnabled: boolean;
+  dragging: boolean;
+  /** ↑↓←→ için "1"/"0" maskesi. */
+  movable: string;
+  onGripDown: (e: React.PointerEvent<HTMLElement>) => void;
+  onGripMove: (e: React.PointerEvent<HTMLElement>) => void;
+  onGripUp: (e: React.PointerEvent<HTMLElement>) => void;
+  onGripCancel: () => void;
+  onMoveDir: (stepId: string, dir: Dir) => void;
+  onEdit: (stepId: string) => void;
 }) {
   const { pending, error, act } = useAct();
   const [menu, setMenu] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const titleId = `card-${step.id}`;
-  const arrows: { key: keyof Moves; label: string; mark: string }[] = [
-    { key: "up", label: "Yukarı taşı", mark: "↑" },
-    { key: "down", label: "Aşağı taşı", mark: "↓" },
-    { key: "left", label: "Sola taşı", mark: "←" },
-    { key: "right", label: "Sağa taşı", mark: "→" },
-  ];
 
   return (
     <article
@@ -553,11 +661,18 @@ function StepCard({
       aria-labelledby={titleId}
       data-dragging={dragging ? "" : undefined}
       data-branch={branchFrom ? "" : undefined}
-      style={dragging ? { transform: `translate(${dragging.dx}px, ${dragging.dy}px)` } : undefined}
     >
       <div className={styles.cardHead}>
-        {grip && (
-          <span className={styles.grip} aria-hidden="true" {...grip}>
+        {dragEnabled && (
+          <span
+            className={styles.grip}
+            aria-hidden="true"
+            data-step-id={step.id}
+            onPointerDown={onGripDown}
+            onPointerMove={onGripMove}
+            onPointerUp={onGripUp}
+            onPointerCancel={onGripCancel}
+          >
             ⋮⋮
           </span>
         )}
@@ -624,21 +739,21 @@ function StepCard({
       {canEdit && menu && (
         <div id={`${titleId}-menu`} className={styles.menu}>
           <div className={styles.arrows} role="group" aria-label={`${step.title}: taşı`}>
-            {arrows.map((a) => (
+            {ARROWS.map((a, i) => (
               <button
                 key={a.key}
                 type="button"
                 className={styles.iconBtn}
                 aria-label={a.label}
-                disabled={pending || !moves[a.key]}
-                onClick={() => moves[a.key]?.()}
+                disabled={pending || movable[i] !== "1"}
+                onClick={() => onMoveDir(step.id, a.key)}
               >
                 {a.mark}
               </button>
             ))}
           </div>
           <div className={styles.actions}>
-            <button type="button" className="btn-line" onClick={onEdit} disabled={pending}>
+            <button type="button" className="btn-line" onClick={() => onEdit(step.id)} disabled={pending}>
               Düzenle
             </button>
             {!confirming && (
@@ -672,7 +787,7 @@ function StepCard({
       <ErrorLine error={error} />
     </article>
   );
-}
+});
 
 /** Kart içindeki bir ticket: durum çipi (ticket sayfasına bağlı), kişi ve yönetici işlemleri. */
 function TicketItem({ ticket: t, canEdit }: { ticket: StepTicket; canEdit: boolean }) {

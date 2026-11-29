@@ -14,7 +14,7 @@ export function Mark({ size = 40 }: { size?: number }) {
 /** İşaret + ALLSPARK (ALL kırmızı, SPARK beyaz) + BETA etiketi. `stacked`: logodaki gibi işaret üstte, yazı altta, ortalı ve simetrik. Başlıkta dar ekranda yalnız işaret ve BETA görünür. */
 export function Brand({ href = "/", stacked = false }: { href?: string; stacked?: boolean }) {
   return (
-    <Link href={href} className={stacked ? "brand brand--stacked" : "brand"} aria-label="AllSpark, ana sayfa">
+    <Link prefetch={false} href={href} className={stacked ? "brand brand--stacked" : "brand"} aria-label="AllSpark, ana sayfa">
       <Mark size={stacked ? 64 : 36} />
       <span className="wordmark" aria-hidden="true">
         <span className="wordmark__all">ALL</span>
