@@ -1,6 +1,6 @@
 # Aşama 8 — Plan akışını sadeleştirme (2026-11-29)
 
-Geliştirici isteği: süreç gereksiz çok aşamalı. Bağımlılıklar sekmesi kalkar; alan planı kartlı bir panoya döner; her kart bir ticket'tır; roadmap onaylanınca ticket'lar kendiliğinden oluşur, yöneticiye yalnız "aktif et / havuzdan çek / çıkar" kalır.
+Geliştirici isteği: süreç gereksiz çok aşamalı. Bağımlılıklar sekmesi kalkar; alan planı kartlı bir panoya döner; her kart bir ticket'tır; roadmap onaylanınca ticket'lar kendiliğinden oluşur, yöneticiye yalnız "aktif et / iptal" kalır.
 
 ## Yeni akış
 
@@ -9,7 +9,7 @@ Geliştirici isteği: süreç gereksiz çok aşamalı. Bağımlılıklar sekmesi
 3. Paralel iş: kart **sağa kaydırılır** (yeni kol). O kol da kendi içinde yukarıdan aşağı ilerler.
 4. Kartın yanındaki **+** ile kopya sayısı artar (aynı iş N kişiye): onayda N ayrı ticket açılır; aynı kişi aynı kartın iki kopyasını alamaz.
 5. "Onaya gönder" → ana yönetici onaylar → **ticket'lar taslak olarak kendiliğinden oluşur, bağımlılıklar panodan kurulur**.
-6. Yönetici kartın üstünde: **Aktif et** (taslak → havuz), **Havuzdan çek** (havuz → taslak, kimse almamışsa), **Çıkar** (iptal). "Tümünü aktif et" da var.
+6. Yönetici kartın üstünde: **Aktif et** (taslak → havuz), **İptal** (kimse almamış ticket; kartın kopyası 1 düşer, en az 0). "Tümünü aktif et" da var.
 
 Kaldırılanlar: `/alan/[areaId]/bagimliliklar` (React Flow bağımlılık editörü), "ticket'lara böl" adımı, elle ticket oluşturma, basamak ilişkisi (Paralel / Öncekinden sonra) ve sürükle-sırala. Ticket'lar sekmesi salt liste olarak kalır (durumlara göre gruplu, ticket sayfasına bağlantı). Hedefler ve Takip aynen kalır.
 
@@ -40,7 +40,7 @@ Pano işlemleri (alan yöneticisi / ana yönetici, `canEdit`). Onaylı roadmap't
 - `updateStep({ stepId, title, description, goalId })` — aynen.
 - `moveStep({ stepId, row, lane })` → hedef hücre doluysa o koldaki `>= row` kartlar bir aşağı kayar; sonra normalize. `lane` en fazla mevcut kol sayısı (yeni kol açar).
 - `setStepCopies({ stepId, copies })` (1..20).
-- `deleteStep({ stepId })` → kartın ticket'ları varsa: hepsi `draft/available/returned_to_pool/cancelled` ise iptal edilir ve `roadmap_step_id` null'lanır, kart silinir; başlamış ticket varsa hata ("Bu kartın işi başlamış; önce ticket'ı çıkar.").
+- `deleteStep({ stepId })` → kartın ticket'ları varsa: hepsi `draft/available/returned_to_pool/cancelled` ise iptal edilir ve `roadmap_step_id` null'lanır, kart silinir; başlamış ticket varsa hata ("Bu kartın işi başlamış; önce ticket'ı iptal et.").
 - Kaldırılanlar: `reorderSteps`, `setStepRelation`.
 
 Onay (`approveRoadmap`) aynı transaction'da roadmap'i ticket'larla **eşitler** (`syncRoadmapTickets`, ayrıca dışa açık):
@@ -51,8 +51,7 @@ Onay (`approveRoadmap`) aynı transaction'da roadmap'i ticket'larla **eşitler**
 
 Ticket işlemleri:
 - `publishTickets({ ticketIds })` — aynen (Aktif et).
-- `unpublishTicket({ ticketId })` — `available/returned_to_pool` → `draft` (yeni; Havuzdan çek). Teklif/alınmış ise hata.
-- `cancelTicket({ ticketId })` — aynen (Çıkar).
+- `cancelTicket({ ticketId })` — aynen (İptal). Karta bağlıysa kartın `copies` değeri 1 düşer (en az 0; tek kopyalı kart da iptal edilebilir); roadmap yeniden onaya düşmez. copies 0 kartın canlı ticket'ı yoktur, yeniden onayda ticket açılmaz; + ile 1'e çıkarılıp onaylanırsa açılır. `setStepCopies` en az 1 ister; 0 yalnız iptalle olur.
 - UI'dan kaldırılan ama testlerin kullandığı servis fonksiyonları (`createTicket`, `createTicketsFromSteps`, `addDependency`, `removeDependency`) iç kullanım için kalabilir; action'ları ve ekranları kalkar. `setTicketPosition`, `searchPrereqCandidates` kalkar.
 
 Havuz (`src/server/pool.ts`): kişinin aynı karttan (`roadmap_step_id`) üzerinde olan ya da daha önce teslim ettiği (status `offered/taken/extension_pending/withdrawal_pending/submitted/evaluated`, `assignee_id = kişi`) ticket'ı varsa o kartın diğer kopyaları ona düşmez.
@@ -92,13 +91,13 @@ export type StepRow = {
 ## Server action'lar
 
 `src/app/(app)/alan/[areaId]/actions.ts`:
-`createGoalAction`, `updateGoalAction`, `deleteGoalAction` (aynen), `addStepAction`, `updateStepAction`, `deleteStepAction`, `moveStepAction`, `setStepCopiesAction`, `submitRoadmapAction`, `activateTicketsAction({ ticketIds })`, `unpublishTicketAction({ ticketId })`, `cancelTicketAction({ ticketId })`. Hepsi `input: unknown` alır, `ActionResult` döner, `/alan/[areaId]` yollarını yeniler.
+`createGoalAction`, `updateGoalAction`, `deleteGoalAction` (aynen), `addStepAction`, `updateStepAction`, `deleteStepAction`, `moveStepAction`, `setStepCopiesAction`, `submitRoadmapAction`, `activateTicketsAction({ ticketIds })`, `cancelTicketAction({ ticketId })`. Hepsi `input: unknown` alır, `ActionResult` döner, `/alan/[areaId]` yollarını yeniler.
 `reorderStepsAction`, `setStepRelationAction` kalkar. `ticketlar/actions.ts` kalkar (ekran salt liste).
 
 ## Arayüz
 
 - Pano: CSS grid, kollar sütun, satırlar yukarıdan aşağı. Kartlar arası dikey bağlantı çizgisi; paralel kolun ilk kartına ana koldan dal çizgisi (`prerequisiteStepId`'den). Düzenlenebilirken sağda boş "paralel kol" bırakma sütunu.
-- Kart: başlık, kısa açıklama, hedef etiketi, `×N` kopya; yanında **+** (ve N>1 ise **−**). Onaydan sonra ticket çipleri (durum, kişi) ve Aktif et / Havuzdan çek / Çıkar.
+- Kart: başlık, kısa açıklama, hedef etiketi, `×N` kopya; yanında **+** (ve N>1 ise **−**); copies 0 ise "İptal edildi" notu, yalnız **+**; `×N` rozeti yalnız N>1. Onaydan sonra ticket çipleri (durum, kişi) ve Aktif et / İptal.
 - Taşıma: sürükle-bırak (Pointer Events, dokunmatik) + klavye/mobil için kart menüsünde ↑ ↓ ← → düğmeleri. Aynı `moveStepAction`.
 - Mobil önce: pano yatay kayar (sayfa değil, pano kabı); dokunma hedefleri ≥44px.
 - Yönetim → Roadmap'ler: basamaklar satır/kol düzeninde salt okunur küçük pano (ya da "Satır 2 · Kol 1 · ×3" listesi); onay metni "Onaylarsan her kart ticket olarak (taslak) açılır."
