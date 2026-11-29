@@ -71,3 +71,30 @@
 .empty {
   padding: 24px 20px;
 }
+.boardScroll {
+  overflow-x: auto;
+  max-width: 100%;
+  padding-bottom: 8px;
+}
+.boardScroll:focus-visible {
+  outline: 2px solid var(--ac-tx);
+  outline-offset: 2px;
+}
+.board {
+  --lane-w: 220px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+  width: max-content;
+}
+.step {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--btn-line);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

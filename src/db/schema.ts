@@ -280,18 +280,20 @@ export const roadmapSteps = pgTable(
       .notNull()
       .references(() => roadmaps.id, { onDelete: "cascade" }),
     goalId: uuid("goal_id").references(() => goals.id),
+    /** Aşama 8: satır (0 tabanlı, pano genelinde). */
     position: integer("position").notNull(),
+    /** Aşama 8: kol (0 = ana kol, 1.. = paralel kollar). */
+    lane: integer("lane").notNull().default(0),
+    /** Aşama 8: kopya sayısı (aynı iş N kişiye); onayda N ticket açılır. */
+    copies: integer("copies").notNull().default(1),
     title: text("title").notNull(),
     description: text("description").notNull().default(""),
-    /**
-     * Aşama 7.4: önceki basamakla ilişki. false = paralel (beklemeden havuza çıkabilir), true = sıralı
-     * (önceki basamağın ticket'ı bitmeden alınamaz). Yalnız ticket'lara bölerken bağımlılığa çevrilir;
-     * sonrasında ilişkilerin tek kaynağı `ticket_dependencies`.
-     */
-    afterPrevious: boolean("after_previous").notNull().default(false),
     createdAt: createdAt(),
   },
-  (t) => [index("roadmap_steps_roadmap_idx").on(t.roadmapId, t.position)],
+  (t) => [
+    index("roadmap_steps_roadmap_idx").on(t.roadmapId, t.position),
+    uniqueIndex("roadmap_steps_cell_uq").on(t.roadmapId, t.position, t.lane),
+  ],
 );
 
 /* ------------------------------------------------------------------ */

@@ -115,17 +115,9 @@ function Card({
         )}
       </section>
 
-      <section aria-label="Basamaklar">
-        <h3 className={styles.sub}>Basamaklar</h3>
-        <ol className={styles.list}>
-          {item.steps.map((s) => (
-            <li key={s.id}>
-              <strong>{s.title}</strong>
-              {s.description && <p className={styles.text}>{s.description}</p>}
-              {goalName(s.goalId) && <span className="muted">Hedef: {goalName(s.goalId)}</span>}
-            </li>
-          ))}
-        </ol>
+      <section aria-label="Kartlar">
+        <h3 className={styles.sub}>Kartlar</h3>
+        <ReadOnlyBoard item={item} goalName={goalName} />
       </section>
 
       {decision === "approved" && (
@@ -145,6 +137,9 @@ function Card({
             <button type="button" className="btn-solid" onClick={approve} disabled={pending}>
               Onayla
             </button>
+            <span className="muted" style={{ alignSelf: "center", fontSize: 14 }}>
+              Onaylarsan her kart ticket olarak (taslak) açılır.
+            </span>
             {!returning && (
               <button type="button" className="btn-line" onClick={() => setReturning(true)} disabled={pending}>
                 Notla geri gönder
@@ -191,5 +186,33 @@ function Card({
         )}
       </div>
     </article>
+  );
+}
+
+/** Kartları satır/kol düzeninde salt okunur gösterir; kollar sütun, satırlar yukarıdan aşağı. */
+function ReadOnlyBoard({ item, goalName }: { item: RoadmapReviewItem; goalName: (id: string | null) => string | null }) {
+  const steps = [...item.steps].sort((a, b) => a.position - b.position || a.lane - b.lane);
+  if (steps.length === 0) return <p className="muted">Kart yok.</p>;
+  const lanes = Math.max(...steps.map((s) => s.lane)) + 1;
+  return (
+    <div className={styles.boardScroll} tabIndex={0} role="region" aria-label="Roadmap kartları">
+      <ol className={styles.board} style={{ gridTemplateColumns: `repeat(${lanes}, var(--lane-w))` }}>
+        {steps.map((s) => (
+          <li
+            key={s.id}
+            className={styles.step}
+            style={{ gridRow: s.position + 1, gridColumn: s.lane + 1 }}
+          >
+            <span className="muted" style={{ fontSize: 12 }}>
+              Satır {s.position + 1} · {s.lane === 0 ? "Ana kol" : `Kol ${s.lane + 1}`}
+              {s.copies > 1 ? ` · ×${s.copies}` : ""}
+            </span>
+            <strong>{s.title}</strong>
+            {s.description && <p className={styles.text}>{s.description}</p>}
+            {goalName(s.goalId) && <span className="muted">Hedef: {goalName(s.goalId)}</span>}
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }

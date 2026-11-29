@@ -50,6 +50,13 @@
       "when": 1795028412451,
       "tag": "0006_github_sync",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795979467495,
+      "tag": "0007_plan_board",
+      "breakpoints": true
     }
   ]
 }

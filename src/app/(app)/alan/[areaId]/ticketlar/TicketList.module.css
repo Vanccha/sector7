@@ -115,3 +115,12 @@
   padding: 16px 20px;
   color: var(--mut);
 }
+.link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: inherit;
+}
+.link:hover {
+  color: var(--ac-tx);
+}

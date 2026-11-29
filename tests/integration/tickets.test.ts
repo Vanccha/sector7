@@ -204,29 +204,6 @@ describe("listAreaTickets: takeable / blockedBy", () => {
     expect(view.tickets.find((t) => t.id === waiting.id)!.takeable).toBe(true);
   });
 
-  it("dış alan ön koşulu externalPrerequisites'te", async () => {
-    const sprint = await makeActiveSprint();
-    const m = await makeManagerActor();
-    const otherArea = await makeArea({ name: "Dış alan" });
-    const ext = await makeTicketRow({
-      areaId: otherArea.id,
-      sprintId: sprint.id,
-      createdById: m.user.id,
-      status: "available",
-    });
-    const waiting = await makeTicketRow({
-      areaId: m.area.id,
-      sprintId: sprint.id,
-      createdById: m.user.id,
-      status: "available",
-    });
-    await dep(waiting.id, ext.id);
-    const view = await listAreaTickets(db, m.actor, { areaId: m.area.id, sprintId: sprint.id });
-    expect(view.externalPrerequisites.map((e) => e.id)).toEqual([ext.id]);
-    expect(view.externalPrerequisites[0]).toMatchObject({ areaId: otherArea.id, areaName: "Dış alan" });
-    expect(view.tickets.map((t) => t.id)).not.toContain(ext.id);
-  });
-
   it("başka alanın yöneticisi listeleyemez; canEdit doğru", async () => {
     const { m, sprint } = await pair("available");
     const other = await makeManagerActor();

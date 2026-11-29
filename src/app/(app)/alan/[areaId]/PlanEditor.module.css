@@ -72,72 +72,141 @@
   margin: 0;
 }
 
-/* ---- Basamak listesi: sürükle-bırak ve ilişki bağlacı ---- */
+/* ---- Pano ---- */
 .help {
   margin: 0;
   color: var(--mut);
   font-size: 14px;
 }
-.stepList {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
+.boardScroll {
+  overflow-x: auto;
+  max-width: 100%;
+  padding: 4px 4px 12px;
+  overscroll-behavior-x: contain;
 }
-.stepLi {
+.boardScroll:focus-visible {
+  outline: 2px solid var(--ac-tx);
+  outline-offset: 2px;
+}
+.board {
+  --lane-w: 264px;
+  display: grid;
+  gap: 20px 16px;
+  width: max-content;
+  align-items: stretch;
+}
+.laneHead {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--mut);
+  padding-bottom: 2px;
+  border-bottom: 1px solid var(--btn-line);
+}
+.extraHead {
+  border-bottom-style: dashed;
+}
+.cell {
   position: relative;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  min-width: 0;
 }
-.stepLi[data-dragging] {
-  z-index: 5;
+.cell[data-over],
+.addCell[data-over] {
+  outline: 2px dashed var(--ac-tx);
+  outline-offset: 2px;
+}
+.cell[data-linked]::before,
+.cell[data-vline]::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -20px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--ac-tx);
+  opacity: 0.8;
+  pointer-events: none;
+}
+.cell[data-linked]::before {
+  height: 20px;
+}
+.cell[data-vline]::before {
+  bottom: 0;
+}
+.extraCell {
+  border: 1px dashed var(--btn-line);
+  border-top: 0;
+  border-bottom: 0;
+  opacity: 0.6;
+}
+.addCell {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.addBtn {
+  min-height: 44px;
+  width: 100%;
+}
+.card {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--panel);
+  border: 1px solid var(--btn-line);
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cardEditing {
+  border-color: var(--ac-tx);
+}
+.card[data-branch]::before {
+  content: "";
+  position: absolute;
+  left: -16px;
+  top: 24px;
+  width: 16px;
+  height: 2px;
+  background: var(--ac-tx);
+  opacity: 0.8;
+}
+.card[data-dragging] {
+  z-index: 10;
   opacity: 0.92;
   filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.45));
   pointer-events: none;
-}
-.stepLi[data-grabbed] .item {
   outline: 2px solid var(--ac-tx);
 }
-.stepLi[data-drop-before]::before,
-.stepLi[data-drop-end]::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 3px;
-  background: var(--ac-tx);
-  z-index: 4;
-}
-.stepLi[data-drop-before]::before {
-  top: -2px;
-}
-.stepLi[data-drop-end]::after {
-  bottom: -2px;
-}
-.stepHead {
+.cardHead {
   display: flex;
   align-items: flex-start;
   gap: 6px;
 }
-.stepHead .itemTitle {
+.cardTitle {
   flex: 1;
   min-width: 0;
-  padding-top: 10px;
+  margin: 0;
+  padding-top: 2px;
+  font-size: 15px;
+  font-weight: 600;
 }
 .grip {
   flex: none;
-  width: 44px;
+  width: 32px;
   height: 44px;
-  margin: -6px 0 -6px -8px;
+  margin: -10px 0 -10px -12px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: none;
-  border: 1px solid transparent;
   color: var(--mut);
-  font-size: 18px;
+  font-size: 16px;
   letter-spacing: -3px;
   cursor: grab;
   touch-action: none;
@@ -146,76 +215,119 @@
 .grip:hover {
   color: var(--ac-tx);
 }
-.grip[aria-pressed="true"] {
-  cursor: grabbing;
+.branchNote {
+  margin: 0;
+  font-size: 12px;
   color: var(--ac-tx);
-  border-color: var(--ac-tx);
 }
-.relation {
+.cardDesc {
+  margin: 0;
+  font-size: 14px;
+  color: var(--tx2);
+  white-space: pre-wrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.tickets {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ticket {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--btn-line);
+}
+.ticketLink {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-height: 44px;
+  color: inherit;
+  text-decoration: none;
+}
+.ticketLink:hover .who {
+  color: var(--ac-tx);
+  text-decoration: underline;
+}
+.who {
+  font-size: 13px;
+  color: var(--tx2);
+}
+.ticketActs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ticketActs button {
+  min-height: 44px;
+}
+.cardFoot {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  padding: 2px 0 2px 18px;
-  min-height: 44px;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
 }
-.relLine {
+.copies {
   display: inline-flex;
+  gap: 6px;
+}
+.iconBtn {
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
   justify-content: center;
-  align-items: stretch;
-  gap: 4px;
-  width: 20px;
-  height: 30px;
-  color: var(--ac-tx);
-}
-.relPar {
-  width: 2px;
-  background: var(--mut);
-  opacity: 0.7;
-}
-.relSeq {
-  position: relative;
-  width: 2px;
-  background: var(--ac-tx);
-}
-.relSeq::after {
-  content: "";
-  position: absolute;
-  left: -4px;
-  bottom: -1px;
-  border: 5px solid transparent;
-  border-top: 7px solid var(--ac-tx);
-  border-bottom: 0;
-}
-.seg {
-  display: inline-flex;
-  border: 1px solid var(--btn-line);
-  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
-}
-.segBtn {
-  min-height: 44px;
-  padding: 0 14px;
   background: none;
-  border: 0;
-  color: var(--mut);
+  border: 1px solid var(--btn-line);
+  color: var(--ac-tx);
   font: inherit;
-  font-size: 13px;
+  font-size: 18px;
   cursor: pointer;
 }
-.segBtn + .segBtn {
-  border-left: 1px solid var(--btn-line);
-}
-.segBtn[aria-pressed="true"] {
+.iconBtn:hover:not(:disabled) {
   background: var(--ac);
   color: var(--on-ac);
-  font-weight: 600;
 }
-.segBtn:disabled {
-  opacity: 0.7;
-  cursor: progress;
+.iconBtn:focus-visible {
+  outline: 2px solid var(--ac-tx);
+  outline-offset: 2px;
+}
+.iconBtn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.menuBtn {
+  min-height: 44px;
+}
+.menu {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--btn-line);
+}
+.arrows {
+  display: flex;
+  gap: 6px;
+}
+@media (min-width: 900px) {
+  .board {
+    --lane-w: 280px;
+  }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .stepLi:not([data-dragging]) {
-    transition: transform 0.12s;
+  .cell[data-over],
+  .addCell[data-over] {
+    transition: outline-color 0.12s;
   }
 }

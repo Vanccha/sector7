@@ -1,7 +1,5 @@
 import Link from "next/link";
-import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { roadmaps } from "@/db/schema";
 import { SprintPicker } from "@/components/plan/SprintPicker";
 import { requirePageActor } from "@/lib/auth/session";
 import { ROADMAP_STATUS_LABELS } from "@/lib/contracts/plan";
@@ -26,34 +24,23 @@ export default async function TicketsPage({
   const raw = Array.isArray(sp.sprint) ? sp.sprint[0] : sp.sprint;
   const actor = await requirePageActor();
   const sprint = await resolveSprint(db, raw && UUID.test(raw) ? raw : null);
-  const [view, planning, roadmap] = await Promise.all([
+  const [view, planning] = await Promise.all([
     listAreaTickets(db, actor, { areaId, sprintId: sprint.id }),
     listPlanningSprints(db),
-    db
-      .select({ id: roadmaps.id })
-      .from(roadmaps)
-      .where(and(eq(roadmaps.areaId, areaId), eq(roadmaps.sprintId, sprint.id)))
-      .limit(1),
   ]);
   const sprints = planning.some((s) => s.id === sprint.id) ? planning : [...planning, toSprintRow(sprint)];
-  const approved = view.roadmapStatus === "approved";
 
   return (
     <div className={styles.page}>
       <SprintPicker sprints={sprints} currentId={sprint.id} />
-      {!approved ? (
+      {view.roadmapStatus !== "approved" && (
         <p className="notice" role="status">
-          Ticket&apos;lara bölmek için roadmap&apos;in onaylanması gerekiyor
+          Ticket&apos;lar roadmap onaylanınca kartlardan kendiliğinden açılır
           {view.roadmapStatus ? ` (şu an: ${ROADMAP_STATUS_LABELS[view.roadmapStatus]})` : ""}.{" "}
-          <Link href={`/alan/${areaId}?sprint=${sprint.id}`}>Plan sekmesine git</Link>
+          <Link href={`/alan/${areaId}?sprint=${sprint.id}`}>Panoya git</Link>
         </p>
-      ) : null}
-      <TicketList
-        key={sprint.id}
-        view={view}
-        roadmapId={roadmap[0]?.id ?? null}
-        approved={approved}
-      />
+      )}
+      <TicketList key={sprint.id} tickets={view.tickets} />
     </div>
   );
 }
