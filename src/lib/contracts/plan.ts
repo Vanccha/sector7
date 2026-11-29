@@ -52,7 +52,7 @@ export const isInPool = (s: TicketStatus) => (POOL_STATUSES as readonly string[]
 export const isTicketEditable = (s: TicketStatus) => (TICKET_EDITABLE_STATUSES as readonly string[]).includes(s);
 
 export const TICKET_STATUS_LABELS: Record<TicketStatus, string> = {
-  draft: "Taslak",
+  draft: "Pasif",
   available: "Havuzda",
   offered: "Teklif edildi",
   taken: "Alındı",

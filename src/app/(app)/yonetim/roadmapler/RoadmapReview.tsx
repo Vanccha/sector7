@@ -138,7 +138,7 @@ function Card({
               Onayla
             </button>
             <span className="muted" style={{ alignSelf: "center", fontSize: 14 }}>
-              Onaylarsan her kart ticket olarak (taslak) açılır.
+              Onaylarsan her kart ticket olarak havuza girer.
             </span>
             {!returning && (
               <button type="button" className="btn-line" onClick={() => setReturning(true)} disabled={pending}>

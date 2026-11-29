@@ -191,14 +191,14 @@ describe("yeniden onay kuralı", () => {
     return { sprint, m, roadmap, steps };
   }
 
-  it("basamak ekleme onaylı roadmap'i onaylı bırakır, yeni basamak için taslak ticket açar", async () => {
+  it("basamak ekleme onaylı roadmap'i onaylı bırakır, yeni basamak için havuza ticket açar", async () => {
     const { sprint, m, roadmap } = await approved();
     const { id } = await addStep(db, m.actor, { areaId: m.area.id, sprintId: sprint.id, title: "Yeni" });
     expect((await getRoadmap(roadmap.id)).status).toBe("approved");
     expect(await auditRows("roadmap.resubmit", roadmap.id)).toHaveLength(0);
     const rows = await db.select().from(tickets).where(eq(tickets.roadmapStepId, id));
     expect(rows).toHaveLength(1);
-    expect(rows[0]!.status).toBe("draft");
+    expect(rows[0]!.status).toBe("available");
   });
 
   it("basamak düzenleme onaylı kalır", async () => {

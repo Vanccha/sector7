@@ -15,6 +15,7 @@ import {
   activateTicketsAction,
   addStepAction,
   cancelTicketAction,
+  pauseTicketAction,
   createGoalAction,
   deleteGoalAction,
   deleteStepAction,
@@ -102,7 +103,7 @@ export function PlanEditor({ plan }: { plan: AreaPlan }) {
         )}
         {roadmap.status === "approved" && (
           <div className="notice notice--ok" role="status">
-            <p className={styles.text}>Roadmap onaylandı. Kartlarda yaptığın değişiklikler ticket&apos;lara hemen yansır.</p>
+            <p className={styles.text}>Roadmap onaylandı; kartlar ticket olarak havuza girdi. Kartlarda yaptığın değişiklikler hemen yansır. Bir ticket&apos;ı bekletmek için Pasife al.</p>
           </div>
         )}
         {roadmap.status === "submitted" && (
@@ -329,9 +330,6 @@ function Board({ plan }: { plan: AreaPlan }) {
   }
 
   const dragEnabled = canEdit && !!roadmap.id;
-  const allTickets = steps.flatMap((s) => s.tickets);
-  const drafts = allTickets.filter((t) => t.status === "draft");
-  const activateAll = useAct();
 
   function moveTo(step: StepRow, row: number, lane: number) {
     if (row === step.position && lane === step.lane) return;
@@ -412,19 +410,6 @@ function Board({ plan }: { plan: AreaPlan }) {
 
   return (
     <>
-      {canEdit && drafts.length > 0 && (
-        <div className={styles.actions}>
-          <button
-            type="button"
-            className="btn-solid"
-            disabled={activateAll.pending}
-            onClick={() => activateAll.act(() => activateTicketsAction({ ticketIds: drafts.map((t) => t.id) }))}
-          >
-            Tümünü aktif et ({drafts.length})
-          </button>
-          <ErrorLine error={activateAll.error} />
-        </div>
-      )}
       <div className="sr-only" aria-live="polite" role="status">
         {announce}
       </div>
@@ -702,14 +687,23 @@ function TicketItem({ ticket: t, canEdit }: { ticket: StepTicket; canEdit: boole
       </Link>
       {canEdit && unassigned && (
         <div className={styles.ticketActs}>
-          {t.status === "draft" && (
+          {t.status === "draft" ? (
             <button
               type="button"
               className="btn-line"
               disabled={pending}
               onClick={() => act(() => activateTicketsAction({ ticketIds: [t.id] }))}
             >
-              Aktif et
+              Aktife al
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn-line"
+              disabled={pending}
+              onClick={() => act(() => pauseTicketAction({ ticketId: t.id }))}
+            >
+              Pasife al
             </button>
           )}
           {confirming ? (

@@ -60,7 +60,7 @@ export default async function TrackingPage({
 
   const c = view.counts;
   const counters: [string, number][] = [
-    ["Taslak", c.draft],
+    ["Pasif", c.draft],
     ["Havuzda", c.pool],
     ["Teklifte", c.offered],
     ["Sürüyor", c.inProgress],

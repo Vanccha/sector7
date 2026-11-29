@@ -6,7 +6,7 @@ import type { TicketRow, TicketStatus } from "@/lib/contracts/plan";
 import styles from "./TicketList.module.css";
 
 const GROUPS: { id: string; label: string; empty: string; statuses: TicketStatus[] }[] = [
-  { id: "draft", label: "Taslak", empty: "Taslak ticket yok.", statuses: ["draft"] },
+  { id: "draft", label: "Pasif", empty: "Pasif ticket yok.", statuses: ["draft"] },
   { id: "pool", label: "Havuzda", empty: "Havuzda ticket yok.", statuses: ["available", "returned_to_pool"] },
   {
     id: "going",

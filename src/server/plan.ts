@@ -442,7 +442,7 @@ const ticketTitle = (title: string, copies: number, index: number) =>
 
 /**
  * Roadmap'i ticket'larla eşitler (onayda çağrılır; çağıran transaction açar ve roadmap'i kilitler).
- * Kopya sayısına göre taslak ticket açar / fazlayı iptal eder, kimse almamış ticket'ların başlık-açıklamasını
+ * Kopya sayısına göre havuza (available) ticket açar (pasife alınmış draft ticket'lara dokunmaz, yalnız başlık/bağ/fazlalık) / fazlayı iptal eder, kimse almamış ticket'ların başlık-açıklamasını
  * karttan günceller ve ön koşullarını panodan yeniden kurar.
  */
 export async function syncRoadmapTickets(
@@ -497,7 +497,7 @@ export async function syncRoadmapTickets(
       title: t.title,
       description: t.description,
     }));
-    // Eksik: yeni taslaklar.
+    // Eksik: yeni ticket'lar havuza girer (ön koşulu bitmemiş olan havuzda bekler); pasife alınmışlar (draft) elle açılır.
     while (list.length < step.copies) {
       const title = ticketTitle(step.title, step.copies, list.length);
       const [row] = await tx
@@ -508,7 +508,7 @@ export async function syncRoadmapTickets(
           roadmapStepId: step.id,
           title,
           description: step.description,
-          status: "draft",
+          status: "available",
           createdById: actorId,
         })
         .returning({ id: tickets.id });
@@ -522,7 +522,7 @@ export async function syncRoadmapTickets(
         ticketId: row.id,
         data: { roadmapStepId: step.id, auto: true },
       });
-      list.push({ id: row.id, status: "draft", title, description: step.description });
+      list.push({ id: row.id, status: "available", title, description: step.description });
       created++;
     }
     // Kimse almamış ticket'ların başlık/açıklaması karttan.
