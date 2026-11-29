@@ -8,7 +8,7 @@ import { RequestList } from "../talepler/RequestList";
 import s from "./panel.module.css";
 
 const SEGMENTS: { key: keyof Omit<StatusCounts, "overdue" | "total">; label: string; color: string }[] = [
-  { key: "draft", label: "Taslak", color: "var(--line2)" },
+  { key: "draft", label: "Pasif", color: "var(--line2)" },
   { key: "pool", label: "Havuzda", color: "var(--mut)" },
   { key: "offered", label: "Teklifte", color: "var(--ac-hi)" },
   { key: "inProgress", label: "Sürüyor", color: "var(--ac)" },

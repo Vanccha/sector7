@@ -7,6 +7,7 @@ import {
   createTicket,
   createTicketsFromSteps,
   listAreaTickets,
+  pauseTicket,
   publishTickets,
   updateTicket,
 } from "../../src/server/tickets";
@@ -106,6 +107,38 @@ describe("publishTickets", () => {
     expect((await getTicket(a.id)).status).toBe("draft");
     await publishTickets(db, admin, { ticketIds: [a.id] });
     expect((await getTicket(a.id)).status).toBe("available");
+  });
+});
+
+describe("pauseTicket", () => {
+  beforeEach(resetDb);
+
+  it.each(["available", "returned_to_pool"] as const)("%s -> draft (pasif); denetim ticket.pause; tekrar aktif edilebilir", async (st) => {
+    const { sprint, m } = await setup();
+    const a = await makeTicketRow({ areaId: m.area.id, sprintId: sprint.id, createdById: m.user.id, status: st });
+    await pauseTicket(db, m.actor, { ticketId: a.id });
+    expect((await getTicket(a.id)).status).toBe("draft");
+    expect(await auditRows("ticket.pause")).toHaveLength(1);
+    await publishTickets(db, m.actor, { ticketIds: [a.id] });
+    expect((await getTicket(a.id)).status).toBe("available");
+  });
+
+  it.each(["draft", "offered", "taken", "submitted", "cancelled"] as const)("%s ticket pasife alınamaz", async (st) => {
+    const { sprint, m } = await setup();
+    const a = await makeTicketRow({ areaId: m.area.id, sprintId: sprint.id, createdById: m.user.id, status: st });
+    await expectCode(pauseTicket(db, m.actor, { ticketId: a.id }), "INVALID_STATE");
+    expect((await getTicket(a.id)).status).toBe(st);
+  });
+
+  it("başka alanın yöneticisi pasife alamaz; ana yönetici alabilir", async () => {
+    const { sprint, m } = await setup();
+    const other = await makeManagerActor();
+    const admin = await makeMainAdmin();
+    const a = await makeTicketRow({ areaId: m.area.id, sprintId: sprint.id, createdById: m.user.id, status: "available" });
+    await expectCode(pauseTicket(db, other.actor, { ticketId: a.id }), "FORBIDDEN");
+    expect((await getTicket(a.id)).status).toBe("available");
+    await pauseTicket(db, admin, { ticketId: a.id });
+    expect((await getTicket(a.id)).status).toBe("draft");
   });
 });
 

@@ -20,6 +20,7 @@ import {
 } from "@/lib/contracts/plan";
 import { loadDependents, loadPrerequisites } from "./dependencies";
 import { syncRoadmapTickets } from "./plan";
+import { publishEvent } from "./realtime/publish";
 import { assertSprintOpen, getSprintOrThrow, requireAreaEditor, requireAreaViewer, resolveSprint } from "./plan-common";
 
 export async function listAreaTickets(
@@ -207,6 +208,30 @@ export async function cancelTicket(db: DB, actor: Actor | null, raw: { ticketId:
   });
 }
 
+/** Havuzdaki (kimse almamış) ticket'ı pasife alır: taslak durumuna döner, havuzdan çıkar. */
+export async function pauseTicket(db: DB, actor: Actor | null, raw: { ticketId: string }) {
+  const input = ticketIdSchema.parse(raw);
+  await db.transaction(async (tx) => {
+    const t = await lockTicket(tx, input.ticketId);
+    const { actor: a } = await requireAreaEditor(tx, actor, t.areaId);
+    assertSprintOpen(await getSprintOrThrow(tx, t.sprintId));
+    if (t.status !== "available" && t.status !== "returned_to_pool") {
+      throw invalidState("Yalnız havuzdaki (kimsenin almadığı) ticket pasife alınabilir.");
+    }
+    await tx.update(tickets).set({ status: "draft", updatedAt: new Date() }).where(eq(tickets.id, t.id));
+    await audit(tx, {
+      actorId: a.id,
+      action: "ticket.pause",
+      entityType: "ticket",
+      entityId: t.id,
+      areaId: t.areaId,
+      ticketId: t.id,
+      data: { previousStatus: t.status },
+    });
+    await publishEvent(tx, { kind: "tickets", areaId: t.areaId });
+  });
+}
+
 export async function publishTickets(
   db: DB,
   actor: Actor | null,
@@ -225,7 +250,7 @@ export async function publishTickets(
       assertSprintOpen(await getSprintOrThrow(tx, sprintId));
     }
     if (rows.some((r) => r.status !== "draft")) {
-      throw invalidState("Yalnız taslak ticket'lar yayınlanabilir; seçimde taslak olmayan var.");
+      throw invalidState("Yalnız pasif ticket'lar aktif edilebilir; seçimde pasif olmayan var.");
     }
     await tx
       .update(tickets)

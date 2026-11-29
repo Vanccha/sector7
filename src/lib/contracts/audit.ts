@@ -42,6 +42,7 @@ export const AUDIT_ACTIONS = [
   "ticket.update",
   "ticket.cancel",
   "ticket.publish",
+  "ticket.pause",
   "ticket.dependency_add",
   "ticket.dependency_remove",
   // Aşama 3 — ticket döngüsü
@@ -122,6 +123,7 @@ export const AUDIT_ACTION_LABELS: Record<(typeof AUDIT_ACTIONS)[number], string>
   "ticket.update": "Ticket'ı düzenledi",
   "ticket.cancel": "Ticket'ı iptal etti",
   "ticket.publish": "Ticket'ı yayınladı",
+  "ticket.pause": "Pasife alındı",
   "ticket.dependency_add": "Bağımlılık ekledi",
   "ticket.dependency_remove": "Bağımlılık kaldırdı",
   "ticket.request_draw": "Ticket istedi",

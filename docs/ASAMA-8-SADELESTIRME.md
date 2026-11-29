@@ -1,6 +1,6 @@
 # Aşama 8 — Plan akışını sadeleştirme (2026-11-29)
 
-Geliştirici isteği: süreç gereksiz çok aşamalı. Bağımlılıklar sekmesi kalkar; alan planı kartlı bir panoya döner; her kart bir ticket'tır; roadmap onaylanınca ticket'lar kendiliğinden oluşur, yöneticiye yalnız "aktif et / iptal" kalır.
+Geliştirici isteği: süreç gereksiz çok aşamalı. Bağımlılıklar sekmesi kalkar; alan planı kartlı bir panoya döner; her kart bir ticket'tır; roadmap onaylanınca ticket'lar kendiliğinden doğrudan havuza girer; yöneticiye yalnız "pasife al / iptal" kalır.
 
 ## Yeni akış
 
@@ -8,8 +8,8 @@ Geliştirici isteği: süreç gereksiz çok aşamalı. Bağımlılıklar sekmesi
 2. Kartlar **yukarıdan aşağı** sıralıdır: bir kart, aynı koldaki üstündeki kart bitince açılır.
 3. Paralel iş: kart **sağa kaydırılır** (yeni kol). O kol da kendi içinde yukarıdan aşağı ilerler.
 4. Kartın yanındaki **+** ile kopya sayısı artar (aynı iş N kişiye): onayda N ayrı ticket açılır; aynı kişi aynı kartın iki kopyasını alamaz.
-5. "Onaya gönder" → ana yönetici onaylar → **ticket'lar taslak olarak kendiliğinden oluşur, bağımlılıklar panodan kurulur**.
-6. Yönetici kartın üstünde: **Aktif et** (taslak → havuz), **İptal** (kimse almamış ticket; kartın kopyası 1 düşer, en az 0). "Tümünü aktif et" da var.
+5. "Onaya gönder" → ana yönetici onaylar → **ticket'lar doğrudan havuza (aktif) kendiliğinden girer, bağımlılıklar panodan kurulur** (ön koşulu bitmemiş olan havuzda bekler, alınamaz).
+6. Yönetici ticket başına: **Pasife al** (havuzdaki, kimse almamış ticket → pasif/`draft`; havuzdan çıkar) ve **İptal** (kimse almamış ticket; kartın kopyası 1 düşer, en az 0). Pasif ticket'ta **Aktife al** ve **İptal**. "Aktif et" adımı ve "Tümünü aktif et" kalktı.
 
 Kaldırılanlar: `/alan/[areaId]/bagimliliklar` (React Flow bağımlılık editörü), "ticket'lara böl" adımı, elle ticket oluşturma, basamak ilişkisi (Paralel / Öncekinden sonra) ve sürükle-sırala. Ticket'lar sekmesi salt liste olarak kalır (durumlara göre gruplu, ticket sayfasına bağlantı). Hedefler ve Takip aynen kalır.
 
@@ -35,7 +35,7 @@ Ticket düzeyi: kartın her ticket'ı, ön koşul kartının **iptal edilmemiş 
 
 ## Sunucu (`src/server/plan.ts`, `src/server/tickets.ts`)
 
-Pano işlemleri (alan yöneticisi / ana yönetici, `canEdit`). **Onay kuralı (geliştirici kararı, 2026-11-29):** roadmap yalnız sprintte ilk kez oluşturulurken bir kez onaya gider. Onaylandıktan sonra pano değişiklikleri yeniden onay istemez: onaylı (`approved`) roadmap'te `addStep/updateStep/moveStep/setStepCopies/deleteStep` aynı transaction'da `syncRoadmapTickets` çalıştırır (yeni kart → taslak ticket, kopya artış/azalışı, başlık güncelleme, kimse almamış ticket'ların bağlarının panodan yeniden kurulması). `roadmap.resubmit` denetimi artık yazılmaz (eski kayıtlar için etiket kalır). Taslak/geri gönderilmiş/onay bekleyen roadmap'te ticket yoktur, değişiklik serbesttir ve durum değişmez. Kilit sırası: önce roadmap satırı `FOR UPDATE`, sonra ticket satırları, sonra `ticket_dependencies` advisory kilidi.
+Pano işlemleri (alan yöneticisi / ana yönetici, `canEdit`). **Onay kuralı (geliştirici kararı, 2026-11-29):** roadmap yalnız sprintte ilk kez oluşturulurken bir kez onaya gider. Onaylandıktan sonra pano değişiklikleri yeniden onay istemez: onaylı (`approved`) roadmap'te `addStep/updateStep/moveStep/setStepCopies/deleteStep` aynı transaction'da `syncRoadmapTickets` çalıştırır (yeni kart → havuza (`available`) ticket; pasife alınmış `draft` ticket'lar kendiliğinden aktif edilmez, kopya artış/azalışı, başlık güncelleme, kimse almamış ticket'ların bağlarının panodan yeniden kurulması). `roadmap.resubmit` denetimi artık yazılmaz (eski kayıtlar için etiket kalır). Taslak/geri gönderilmiş/onay bekleyen roadmap'te ticket yoktur, değişiklik serbesttir ve durum değişmez. Kilit sırası: önce roadmap satırı `FOR UPDATE`, sonra ticket satırları, sonra `ticket_dependencies` advisory kilidi.
 
 Pano işlemleri:
 - `addStep({ areaId, sprintId, title, description, goalId, lane })` → kolun en altına (kol yoksa yeni kol; `lane` en fazla mevcut kol sayısı).
@@ -46,13 +46,14 @@ Pano işlemleri:
 - Kaldırılanlar: `reorderSteps`, `setStepRelation`.
 
 Onay (`approveRoadmap`) ve onaylı roadmap'teki her pano işlemi aynı transaction'da roadmap'i ticket'larla **eşitler** (`syncRoadmapTickets`, ayrıca dışa açık):
-- Her kart: iptal edilmemiş ticket sayısı < `copies` → eksik kadar `draft` ticket (başlık = kart başlığı; kopya > 1 ise sona ` (2/3)` gibi ek). Fazlaysa fazlası, en yeniden başlayarak, kimse almamışsa (`draft/available/returned_to_pool`) iptal edilir; iptal edilemeyen fazlalık kalır.
-- Kimse almamış ticket'ların başlık/açıklaması karttan güncellenir.
+- Her kart: iptal edilmemiş ticket sayısı < `copies` → eksik kadar `available` ticket (başlık = kart başlığı; kopya > 1 ise sona ` (2/3)` gibi ek). Fazlaysa fazlası, en yeniden başlayarak, kimse almamışsa (`draft/available/returned_to_pool`) iptal edilir; iptal edilemeyen fazlalık kalır.
+- Kimse almamış (pasifler dahil) ticket'ların başlık/açıklaması karttan güncellenir.
 - Kimse almamış ticket'ların ön koşulları silinip panodan yeniden kurulur (`pg_advisory_xact_lock` ile, `insertDependencyTx`, denetimde `auto: true`). Başlamış ticket'ların bağları elle değiştirilmez.
 - Sprint, ticket'ın sprinti; alan, roadmap'in alanı. Denetim: `roadmap.approve` + `ticket.create` (auto).
 
 Ticket işlemleri:
-- `publishTickets({ ticketIds })` — aynen (Aktif et).
+- `publishTickets({ ticketIds })` — yalnız pasif (`draft`) ticket'ı tekrar aktif eder (Aktife al).
+- `pauseTicket({ ticketId })` — `available/returned_to_pool` → `draft` (Pasife al); teklif/alınmış ticket'ta INVALID_STATE; denetim `ticket.pause`; yetki alanı yöneten / ana yönetici.
 - `cancelTicket({ ticketId })` — aynen (İptal). Karta bağlıysa kartın `copies` değeri 1 düşer (en az 0; tek kopyalı kart da iptal edilebilir); roadmap yeniden onaya düşmez. copies 0 kartın canlı ticket'ı yoktur, yeniden onayda ticket açılmaz; + ile 1'e çıkarılıp onaylanırsa açılır. `setStepCopies` en az 1 ister; 0 yalnız iptalle olur.
 - UI'dan kaldırılan ama testlerin kullandığı servis fonksiyonları (`createTicket`, `createTicketsFromSteps`, `addDependency`, `removeDependency`) iç kullanım için kalabilir; action'ları ve ekranları kalkar. `setTicketPosition`, `searchPrereqCandidates` kalkar.
 
@@ -102,4 +103,4 @@ export type StepRow = {
 - Kart: başlık, kısa açıklama, hedef etiketi, `×N` kopya; yanında **+** (ve N>1 ise **−**); copies 0 ise "İptal edildi" notu, yalnız **+**; `×N` rozeti yalnız N>1. Onaydan sonra ticket çipleri (durum, kişi) ve Aktif et / İptal.
 - Taşıma: sürükle-bırak (Pointer Events, dokunmatik) + klavye/mobil için kart menüsünde ↑ ↓ ← → düğmeleri. Aynı `moveStepAction`.
 - Mobil önce: pano yatay kayar (sayfa değil, pano kabı); dokunma hedefleri ≥44px.
-- Yönetim → Roadmap'ler: basamaklar satır/kol düzeninde salt okunur küçük pano (ya da "Satır 2 · Kol 1 · ×3" listesi); onay metni "Onaylarsan her kart ticket olarak (taslak) açılır."
+- Yönetim → Roadmap'ler: basamaklar satır/kol düzeninde salt okunur küçük pano (ya da "Satır 2 · Kol 1 · ×3" listesi); onay metni "Onaylarsan her kart ticket olarak havuza girer."

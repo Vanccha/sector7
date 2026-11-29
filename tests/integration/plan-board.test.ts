@@ -17,6 +17,7 @@ import { beginSprintClose, decideSprintEnd } from "../../src/server/sprint-end";
 import {
   cancelTicket,
   createTicketsFromSteps,
+  pauseTicket,
   publishTickets,
 } from "../../src/server/tickets";
 import { db, resetDb } from "../helpers/db";
@@ -47,8 +48,8 @@ async function board(cells: BoardCell[], opts: { approve?: boolean } = {}) {
 
 const planOf = (c: Cycle) => getAreaPlan(db, c.mgrA, { areaId: c.areaA.id, sprintId: c.sprint.id });
 
-describe("onay: kopya sayısı kadar taslak ticket", () => {
-  it("her kart copies kadar taslak ticket alır; alan/sprint/kart doğru; başlık ek alır; denetim auto", async () => {
+describe("onay: kopya sayısı kadar ticket havuza girer", () => {
+  it("her kart copies kadar havuz ticket'ı alır; alan/sprint/kart doğru; başlık ek alır; denetim auto", async () => {
     const { c, roadmap, steps } = await board([
       { title: "Tek", row: 0 },
       { title: "İkili", row: 1, copies: 2 },
@@ -58,7 +59,7 @@ describe("onay: kopya sayısı kadar taslak ticket", () => {
     const [a, b, d] = await Promise.all(steps.map((s) => live(s.id)));
     expect([a!.length, b!.length, d!.length]).toEqual([1, 2, 3]);
     for (const t of [...a!, ...b!, ...d!]) {
-      expect(t).toMatchObject({ status: "draft", areaId: c.areaA.id, sprintId: c.sprint.id });
+      expect(t).toMatchObject({ status: "available", areaId: c.areaA.id, sprintId: c.sprint.id });
     }
     expect(a![0]!.title).toBe("Tek");
     expect(b!.map((t) => t.title).sort()).toEqual(["İkili (1/2)", "İkili (2/2)"]);
@@ -180,7 +181,6 @@ describe("onay: bağımlılıklar panodan", () => {
     ]);
     const As = await live(steps[0]!.id);
     const B = (await live(steps[1]!.id))[0]!;
-    await publishTickets(db, c.mgrA, { ticketIds: [...As.map((t) => t.id), B.id] });
     const bOf = async () => (await planOf(c)).roadmap.steps[1]!.tickets[0]!;
     expect(await bOf()).toMatchObject({ takeable: false, blockedCount: 2 });
     await db.update(tickets).set({ status: "submitted" }).where(eq(tickets.id, As[0]!.id));
@@ -224,8 +224,8 @@ describe("onaylı roadmap: pano değişikliği ticket'lara hemen yansır", () =>
     await setStepCopies(db, c.mgrA, { stepId: steps[0]!.id, copies: 2 });
     await reapprove(c, roadmap.id);
     expect((await ticketById(ids[2]!)).status).toBe("cancelled");
-    expect((await ticketById(ids[1]!)).status).toBe("draft");
-    expect((await ticketById(ids[0]!)).status).toBe("draft");
+    expect((await ticketById(ids[1]!)).status).toBe("available");
+    expect((await ticketById(ids[0]!)).status).toBe("available");
     await setStepCopies(db, c.mgrA, { stepId: steps[0]!.id, copies: 1 });
     await reapprove(c, roadmap.id);
     expect((await ticketById(ids[1]!)).status).toBe("cancelled");
@@ -316,7 +316,7 @@ describe("onaylı roadmap: pano değişikliği ticket'lara hemen yansır", () =>
     const bEdges = (await edges()).filter((e) => e.ticketId === B!.id).map((e) => e.dependsOnId);
     expect(bEdges).toEqual([ext.id]);
     expect((await edges()).some((e) => e.ticketId === C!.id && e.dependsOnId === B!.id)).toBe(true);
-    expect((await ticketById(A!.id)).status).toBe("draft");
+    expect((await ticketById(A!.id)).status).toBe("available");
   });
 
   it("yeni eklenen kart onayda ticket alır ve üstündekine bağlanır", async () => {
@@ -329,7 +329,7 @@ describe("onaylı roadmap: pano değişikliği ticket'lara hemen yansır", () =>
     await reapprove(c, roadmap.id);
     const A = (await live(steps[0]!.id))[0]!;
     const N = (await live(newStepId))[0]!;
-    expect(N).toMatchObject({ status: "draft", title: "Yeni" });
+    expect(N).toMatchObject({ status: "available", title: "Yeni" });
     expect(await edgePairs()).toEqual([`${N.id}>${A.id}`]);
   });
 });
@@ -340,14 +340,14 @@ describe("pano işlemleri: onaylı roadmap onaylı kalır, ticket'lar hemen eşi
     { title: "B", row: 1 },
   ];
 
-  it("addStep: onaylı kalır, yeni kart taslak ticket alır ve üstündekine bağlanır; resubmit denetimi yok", async () => {
+  it("addStep: onaylı kalır, yeni kart havuza ticket olarak girer ve üstündekine bağlanır; resubmit denetimi yok", async () => {
     const { c, roadmap, steps } = await board(cells);
     const { id } = await addStep(db, c.mgrA, { areaId: c.areaA.id, sprintId: c.sprint.id, title: "Yeni" });
     expect((await getRoadmap(roadmap.id)).status).toBe("approved");
     const B = (await live(steps[1]!.id))[0]!;
     const N = await live(id);
     expect(N).toHaveLength(1);
-    expect(N[0]).toMatchObject({ status: "draft", title: "Yeni" });
+    expect(N[0]).toMatchObject({ status: "available", title: "Yeni" });
     expect(await edgePairs()).toContain(`${N[0]!.id}>${B.id}`);
     expect(await auditRows("roadmap.resubmit")).toHaveLength(0);
   });
@@ -356,7 +356,7 @@ describe("pano işlemleri: onaylı roadmap onaylı kalır, ticket'lar hemen eşi
     const { c, steps } = await board(cells);
     const { id } = await addStep(db, c.mgrA, { areaId: c.areaA.id, sprintId: c.sprint.id, title: "Yan", lane: 1 });
     const N = (await live(id))[0]!;
-    expect(N.status).toBe("draft");
+    expect(N.status).toBe("available");
     // Yeni kol satır 0'da; ana kolda üstü yok -> bağsız.
     expect((await edges()).some((e) => e.ticketId === N.id)).toBe(false);
     expect(steps).toHaveLength(2);
@@ -555,8 +555,8 @@ describe("getAreaPlan: StepRow", () => {
     expect(A!.tickets).toHaveLength(2);
     const taken = A!.tickets.find((t) => t.id === a1!.id)!;
     expect(taken).toMatchObject({ status: "taken", assigneeName: worker.name, takeable: false, blockedCount: 0 });
-    expect(A!.tickets.find((t) => t.id !== a1!.id)).toMatchObject({ status: "draft", assigneeName: null });
-    expect(B!.tickets[0]).toMatchObject({ status: "draft", blockedCount: 2 });
+    expect(A!.tickets.find((t) => t.id !== a1!.id)).toMatchObject({ status: "available", assigneeName: null });
+    expect(B!.tickets[0]).toMatchObject({ status: "available", blockedCount: 2 });
   });
 
   it("iptal edilen ticket kartta görünmez", async () => {
@@ -567,6 +567,35 @@ describe("getAreaPlan: StepRow", () => {
   });
 });
 
+describe("pasife alınan ticket sync'te pasif kalır", () => {
+  it("onayda ön koşullu ticket havuzda ama alınamaz; pasif ticket sonraki değişiklikte aktifleşmez ama başlığı güncellenir", async () => {
+    const { c, steps } = await board([
+      { title: "A", row: 0 },
+      { title: "B", row: 1 },
+    ]);
+    const A = (await live(steps[0]!.id))[0]!;
+    const B = (await live(steps[1]!.id))[0]!;
+    expect(A.status).toBe("available");
+    expect(B.status).toBe("available");
+    expect((await planOf(c)).roadmap.steps[1]!.tickets[0]).toMatchObject({ takeable: false, blockedCount: 1 });
+    await pauseTicket(db, c.mgrA, { ticketId: A.id });
+    await updateStep(db, c.mgrA, { stepId: steps[0]!.id, title: "A2" });
+    const after = await ticketById(A.id);
+    expect(after).toMatchObject({ status: "draft", title: "A2" });
+    // yeni kart eklenince de pasif kalır, yenisi havuza girer
+    const { id } = await addStep(db, c.mgrA, { areaId: c.areaA.id, sprintId: c.sprint.id, title: "Yeni" });
+    expect((await ticketById(A.id)).status).toBe("draft");
+    expect((await live(id))[0]!.status).toBe("available");
+    // pasif ticket kopya azalınca iptal edilebilir (fazlalık draft'ı da kapsar)
+    await setStepCopies(db, c.mgrA, { stepId: steps[0]!.id, copies: 2 });
+    await setStepCopies(db, c.mgrA, { stepId: steps[0]!.id, copies: 1 });
+    expect((await ticketById(A.id)).status).toBe("draft");
+    // tekrar aktif
+    await publishTickets(db, c.mgrA, { ticketIds: [A.id] });
+    expect((await ticketById(A.id)).status).toBe("available");
+  });
+});
+
 describe("deleteStep", () => {
   it("başlamamış ticket'lar iptal edilir, karttan ayrılır; kart silinir; kalan satırlar yoğunlaşır", async () => {
     const { c, steps } = await board([
@@ -574,7 +603,6 @@ describe("deleteStep", () => {
       { title: "B", row: 1 },
     ]);
     const [t1, t2] = await live(steps[0]!.id);
-    await publishTickets(db, c.mgrA, { ticketIds: [t1!.id] }); // biri havuzda, biri taslak
     await deleteStep(db, c.mgrA, { stepId: steps[0]!.id });
     expect(await db.select().from(roadmapSteps).where(eq(roadmapSteps.id, steps[0]!.id))).toHaveLength(0);
     for (const id of [t1!.id, t2!.id]) {
@@ -595,7 +623,7 @@ describe("deleteStep", () => {
       await expectCode(deleteStep(db, c.mgrA, { stepId: steps[0]!.id }), "INVALID_STATE");
       expect(await db.select().from(roadmapSteps).where(eq(roadmapSteps.id, steps[0]!.id))).toHaveLength(1);
       expect((await ticketById(t1!.id)).status).toBe(status);
-      expect((await ticketById(t2!.id)).status).toBe("draft");
+      expect((await ticketById(t2!.id)).status).toBe("available");
     },
   );
 
@@ -617,7 +645,6 @@ describe("havuz: aynı kartın kopyaları aynı kişiye düşmez", () => {
   async function twoCopies() {
     const { c, steps } = await board([{ title: "A", row: 0, copies: 2 }]);
     const [t1, t2] = await live(steps[0]!.id);
-    await publishTickets(db, c.mgrA, { ticketIds: [t1!.id, t2!.id] });
     return { c, t1: t1!, t2: t2! };
   }
 
@@ -653,7 +680,6 @@ describe("havuz: aynı kartın kopyaları aynı kişiye düşmez", () => {
     ]);
     const [ta] = await live(steps[0]!.id);
     const [tp] = await live(steps[1]!.id);
-    await publishTickets(db, c.mgrA, { ticketIds: [ta!.id, tp!.id] });
     await db.update(tickets).set({ status: "submitted", assigneeId: c.member.id }).where(eq(tickets.id, ta!.id));
     const r = await requestTicket(db, c.member, T0);
     expect(r.kind).toBe("offered");
@@ -742,7 +768,6 @@ describe("cancelTicket (İptal): kopya sayısı kuralı", () => {
   it("havuzdaki kopya da iptal edilince kopya sayısı düşer", async () => {
     const { c, steps } = await board([{ title: "A", row: 0, copies: 2 }]);
     const [t1, t2] = await live(steps[0]!.id);
-    await publishTickets(db, c.mgrA, { ticketIds: [t1!.id, t2!.id] });
     await cancelTicket(db, c.mgrA, { ticketId: t2!.id });
     expect((await stepRow(steps[0]!.id)).copies).toBe(1);
     expect((await ticketById(t1!.id)).status).toBe("available");
@@ -812,7 +837,7 @@ describe("yetki: pano işlemleri", () => {
     const [t] = await live(steps[0]!.id);
     await expectCode(cancelTicket(db, c.mgrB, { ticketId: t!.id }), "FORBIDDEN");
     await expectCode(publishTickets(db, c.mgrB, { ticketIds: [t!.id] }), "FORBIDDEN");
-    expect((await ticketById(t!.id)).status).toBe("draft");
+    expect((await ticketById(t!.id)).status).toBe("available");
     expect((await stepRow(steps[0]!.id)).copies).toBe(2);
   });
 

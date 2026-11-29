@@ -2,7 +2,7 @@ import { TICKET_STATUS_LABELS, isInPool, type TicketStatus } from "@/lib/contrac
 import styles from "./plan.module.css";
 
 /**
- * Ticket durum çipi: Taslak / Bekliyor · N ön koşul / Alınabilir / Alındı / Teslim edildi / İptal.
+ * Ticket durum çipi: Pasif / Bekliyor · N ön koşul / Alınabilir / Alındı / Teslim edildi / İptal.
  * "Alınabilir" vurgu rengiyle; bekleyenin başlığına ön koşul adları ipucu olarak eklenebilir.
  */
 export function ticketStateLabel(status: TicketStatus, takeable: boolean, blockedCount: number, short = false): string {

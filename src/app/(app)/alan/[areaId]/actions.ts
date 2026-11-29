@@ -15,7 +15,7 @@ import {
   updateGoal,
   updateStep,
 } from "@/server/plan";
-import { cancelTicket, publishTickets } from "@/server/tickets";
+import { cancelTicket, pauseTicket, publishTickets } from "@/server/tickets";
 
 type MaybeActor = Awaited<ReturnType<typeof getActor>>;
 
@@ -78,6 +78,12 @@ export async function submitRoadmapAction(input: unknown): Promise<ActionResult<
 }
 export async function activateTicketsAction(input: unknown): Promise<ActionResult<{ published: number }>> {
   return run((a) => publishTickets(db, a, input as { ticketIds: string[] }));
+}
+export async function pauseTicketAction(input: unknown): Promise<ActionResult<undefined>> {
+  return run(async (a) => {
+    await pauseTicket(db, a, input as { ticketId: string });
+    return undefined;
+  });
 }
 export async function cancelTicketAction(input: unknown): Promise<ActionResult<undefined>> {
   return run(async (a) => {
