@@ -437,8 +437,8 @@ export async function deleteStep(db: DB, actor: Actor | null, raw: unknown): Pro
 
 /* ------------------------------ Ticket eşitleme ------------------------------ */
 
-const ticketTitle = (title: string, copies: number, index: number) =>
-  copies > 1 ? `${title} (${index + 1}/${copies})` : title;
+/** Kart = ticket: ticket'ın adı kartın adıdır. Kopyalar (aynı işi N kişi yapar) aynı adı taşır; kopya eki yok. */
+const ticketTitle = (title: string) => title;
 
 /**
  * Roadmap'i ticket'larla eşitler (onayda çağrılır; çağıran transaction açar ve roadmap'i kilitler).
@@ -499,7 +499,7 @@ export async function syncRoadmapTickets(
     }));
     // Eksik: yeni ticket'lar havuza girer (ön koşulu bitmemiş olan havuzda bekler); pasife alınmışlar (draft) elle açılır.
     while (list.length < step.copies) {
-      const title = ticketTitle(step.title, step.copies, list.length);
+      const title = ticketTitle(step.title);
       const [row] = await tx
         .insert(tickets)
         .values({
@@ -526,9 +526,9 @@ export async function syncRoadmapTickets(
       created++;
     }
     // Kimse almamış ticket'ların başlık/açıklaması karttan.
-    for (const [i, t] of list.entries()) {
+    for (const t of list) {
       if (!UNTAKEN.includes(t.status)) continue;
-      const title = ticketTitle(step.title, step.copies, i);
+      const title = ticketTitle(step.title);
       if (t.title === title && t.description === step.description) continue;
       await tx
         .update(tickets)

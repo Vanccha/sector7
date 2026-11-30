@@ -62,8 +62,8 @@ describe("onay: kopya sayısı kadar ticket havuza girer", () => {
       expect(t).toMatchObject({ status: "available", areaId: c.areaA.id, sprintId: c.sprint.id });
     }
     expect(a![0]!.title).toBe("Tek");
-    expect(b!.map((t) => t.title).sort()).toEqual(["İkili (1/2)", "İkili (2/2)"]);
-    expect(d!.map((t) => t.title).sort()).toEqual(["Üçlü (1/3)", "Üçlü (2/3)", "Üçlü (3/3)"]);
+    expect(b!.map((t) => t.title).sort()).toEqual(["İkili", "İkili"]);
+    expect(d!.map((t) => t.title).sort()).toEqual(["Üçlü", "Üçlü", "Üçlü"]);
     expect(a![0]!.description).toBe("Tek açıklaması");
     expect(await auditRows("roadmap.approve", roadmap.id)).toHaveLength(1);
     const created = await auditRows("ticket.create");
@@ -204,7 +204,7 @@ describe("onaylı roadmap: pano değişikliği ticket'lara hemen yansır", () =>
     const rows = await live(steps[0]!.id);
     expect(rows).toHaveLength(3);
     expect(rows.map((t) => t.id)).toContain(first!.id);
-    expect(rows.map((t) => t.title).sort()).toEqual(["A (1/3)", "A (2/3)", "A (3/3)"]);
+    expect(rows.map((t) => t.title).sort()).toEqual(["A", "A", "A"]);
     const again = await db.transaction((tx) =>
       import("../../src/server/plan").then((m) => m.syncRoadmapTickets(tx, roadmap.id, c.admin.id)),
     );
