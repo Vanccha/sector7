@@ -82,11 +82,6 @@ export type ChannelListView = {
   announcement: ChannelSummary;
   /** Arşivsiz alanlar önce (ada göre), arşivliler sonda. */
   areas: ChannelSummary[];
-  /**
-   * Aktörün görebildiği ve en az bir mesajı olan ticket konuşmaları, son mesaj yeniden eskiye, en fazla 50.
-   * Ana yönetici için de yalnız mesajı olanlar.
-   */
-  tickets: ChannelSummary[];
   totalUnread: number;
 };
 

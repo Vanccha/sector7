@@ -651,9 +651,19 @@ const StepCard = memo(function StepCard({
   onEdit: (stepId: string) => void;
 }) {
   const { pending, error, act } = useAct();
-  const [menu, setMenu] = useState(false);
+  const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = `card-${step.id}`;
+
+  useEffect(() => {
+    const d = dialogRef.current;
+    if (!d) return;
+    if (open && !d.open) d.showModal();
+    if (!open && d.open) d.close();
+  }, [open]);
+
+  const count = step.copies;
 
   return (
     <article
@@ -662,6 +672,7 @@ const StepCard = memo(function StepCard({
       data-dragging={dragging ? "" : undefined}
       data-branch={branchFrom ? "" : undefined}
     >
+      {/* Kart yüzü: yalnız ticket'ın ne olduğu ve kaç ticket olduğu. Ayrıntı tıklayınca. */}
       <div className={styles.cardHead}>
         {dragEnabled && (
           <span
@@ -676,120 +687,163 @@ const StepCard = memo(function StepCard({
             ⋮⋮
           </span>
         )}
-        <h3 id={titleId} className={styles.cardTitle}>
-          {step.title}
-        </h3>
-        {step.copies > 1 && (
-          <span className="badge" aria-label={`${step.copies} kopya`}>
-            ×{step.copies}
-          </span>
-        )}
+        <button
+          type="button"
+          className={styles.cardFace}
+          onClick={() => setOpen(true)}
+          aria-haspopup="dialog"
+          aria-label={`${step.title}, ${count > 0 ? `${count} ticket` : "iptal edildi"}. Ayrıntıları aç`}
+        >
+          <h3 id={titleId} className={styles.cardTitle}>
+            {step.title}
+          </h3>
+          <span className={styles.cardCount}>{count > 0 ? `${count} ticket` : "İptal edildi"}</span>
+        </button>
       </div>
-      {branchFrom && <p className={styles.branchNote}>Dal: «{branchFrom}» işinden sonra, paralel</p>}
-      {step.description && <p className={styles.cardDesc}>{step.description}</p>}
-      {goalTitle && <span className="chip">Hedef: {goalTitle}</span>}
-      {step.copies === 0 && <p className={styles.cardDesc}>İptal edildi</p>}
 
-      {step.tickets.length > 0 && (
-        <ul className={styles.tickets} aria-label="Ticket'lar">
-          {step.tickets.map((t) => (
-            <li key={t.id}>
-              <TicketItem ticket={t} canEdit={canEdit} />
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {canEdit && (
-        <div className={styles.cardFoot}>
-          <div className={styles.copies} role="group" aria-label={`${step.title}: kopya sayısı`}>
-            {step.copies > 1 && (
-              <button
-                type="button"
-                className={styles.iconBtn}
-                aria-label="Kopyayı azalt"
-                disabled={pending}
-                onClick={() => act(() => setStepCopiesAction({ stepId: step.id, copies: step.copies - 1 }))}
-              >
-                −
-              </button>
-            )}
-            <button
-              type="button"
-              className={styles.iconBtn}
-              aria-label="Kopyayı artır"
-              disabled={pending || step.copies >= 20}
-              onClick={() => act(() => setStepCopiesAction({ stepId: step.id, copies: step.copies + 1 }))}
-            >
-              +
-            </button>
-          </div>
-          <button
-            type="button"
-            className={`btn-ghost ${styles.menuBtn}`}
-            aria-expanded={menu}
-            aria-controls={`${titleId}-menu`}
-            onClick={() => setMenu((m) => !m)}
-          >
-            Menü
-          </button>
-        </div>
-      )}
-
-      {canEdit && menu && (
-        <div id={`${titleId}-menu`} className={styles.menu}>
-          <div className={styles.arrows} role="group" aria-label={`${step.title}: taşı`}>
-            {ARROWS.map((a, i) => (
-              <button
-                key={a.key}
-                type="button"
-                className={styles.iconBtn}
-                aria-label={a.label}
-                disabled={pending || movable[i] !== "1"}
-                onClick={() => onMoveDir(step.id, a.key)}
-              >
-                {a.mark}
-              </button>
-            ))}
-          </div>
-          <div className={styles.actions}>
-            <button type="button" className="btn-line" onClick={() => onEdit(step.id)} disabled={pending}>
-              Düzenle
-            </button>
-            {!confirming && (
-              <button type="button" className="btn-ghost" onClick={() => setConfirming(true)} disabled={pending}>
-                Sil
-              </button>
-            )}
-          </div>
-          {confirming && (
-            <div className="notice" role="group" aria-label="Silme onayı">
-              <p className={styles.text}>
-                Bu kart silinecek; kimse almamış ticket&apos;ları iptal edilir.
-              </p>
-              <div className={styles.actions}>
-                <button
-                  type="button"
-                  className="btn-line"
-                  disabled={pending}
-                  onClick={() => act(() => deleteStepAction({ stepId: step.id }), () => setConfirming(false))}
-                >
-                  Evet, sil
-                </button>
-                <button type="button" className="btn-ghost" onClick={() => setConfirming(false)} disabled={pending}>
-                  Vazgeç
-                </button>
+      <dialog
+        ref={dialogRef}
+        className={styles.detail}
+        aria-labelledby={`${titleId}-d`}
+        onClose={() => {
+          setOpen(false);
+          setConfirming(false);
+        }}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) setOpen(false);
+        }}
+      >
+        {open && (
+          <div className={styles.detailBody}>
+            <header className={styles.detailHead}>
+              <div style={{ minWidth: 0 }}>
+                <h3 id={`${titleId}-d`} className={`h-wide ${styles.detailTitle}`}>
+                  {step.title}
+                </h3>
+                <span className={styles.cardCount}>{count > 0 ? `${count} ticket` : "İptal edildi"}</span>
               </div>
-            </div>
-          )}
-        </div>
-      )}
-      <ErrorLine error={error} />
+              <button type="button" className="btn-line" onClick={() => setOpen(false)}>
+                Kapat
+              </button>
+            </header>
+
+            {step.description && <p className={styles.detailDesc}>{step.description}</p>}
+            {goalTitle && (
+              <p className={styles.detailMeta}>
+                <span className="muted">Hedef:</span> {goalTitle}
+              </p>
+            )}
+            {branchFrom && <p className={styles.branchNote}>Dal: «{branchFrom}» işinden sonra, paralel</p>}
+
+            {canEdit && (
+              <div className={styles.detailRow}>
+                <span className="label">Ticket sayısı</span>
+                <div className={styles.copies} role="group" aria-label={`${step.title}: ticket sayısı`}>
+                  <button
+                    type="button"
+                    className={styles.iconBtn}
+                    aria-label="Ticket sayısını azalt"
+                    disabled={pending || step.copies <= 1}
+                    onClick={() => act(() => setStepCopiesAction({ stepId: step.id, copies: step.copies - 1 }))}
+                  >
+                    −
+                  </button>
+                  <span className={styles.copiesN} aria-live="polite">
+                    {step.copies}
+                  </span>
+                  <button
+                    type="button"
+                    className={styles.iconBtn}
+                    aria-label="Ticket sayısını artır"
+                    disabled={pending || step.copies >= 20}
+                    onClick={() => act(() => setStepCopiesAction({ stepId: step.id, copies: step.copies + 1 }))}
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <section aria-label="Ticket'lar" className={styles.detailSection}>
+              <h4 className="panel-h">Ticket&apos;lar</h4>
+              {step.tickets.length === 0 ? (
+                <p className="muted" style={{ margin: 0, fontSize: 14 }}>
+                  Roadmap onaylanınca bu karttan ticket açılır.
+                </p>
+              ) : (
+                <ul className={styles.tickets}>
+                  {step.tickets.map((t) => (
+                    <li key={t.id}>
+                      <TicketItem ticket={t} canEdit={canEdit} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            {canEdit && (
+              <section className={styles.detailSection} aria-label="Kart işlemleri">
+                <div className={styles.arrows} role="group" aria-label={`${step.title}: taşı`}>
+                  {ARROWS.map((a, i) => (
+                    <button
+                      key={a.key}
+                      type="button"
+                      className={styles.iconBtn}
+                      aria-label={a.label}
+                      disabled={pending || movable[i] !== "1"}
+                      onClick={() => onMoveDir(step.id, a.key)}
+                    >
+                      {a.mark}
+                    </button>
+                  ))}
+                </div>
+                <div className={styles.actions}>
+                  <button
+                    type="button"
+                    className="btn-line"
+                    onClick={() => {
+                      setOpen(false);
+                      onEdit(step.id);
+                    }}
+                    disabled={pending}
+                  >
+                    Düzenle
+                  </button>
+                  {!confirming && (
+                    <button type="button" className="btn-ghost" onClick={() => setConfirming(true)} disabled={pending}>
+                      Sil
+                    </button>
+                  )}
+                </div>
+                {confirming && (
+                  <div className="notice" role="group" aria-label="Silme onayı">
+                    <p className={styles.text}>Bu kart silinecek; kimse almamış ticket&apos;ları iptal edilir.</p>
+                    <div className={styles.actions}>
+                      <button
+                        type="button"
+                        className="btn-line"
+                        disabled={pending}
+                        onClick={() => act(() => deleteStepAction({ stepId: step.id }), () => setConfirming(false))}
+                      >
+                        Evet, sil
+                      </button>
+                      <button type="button" className="btn-ghost" onClick={() => setConfirming(false)} disabled={pending}>
+                        Vazgeç
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </section>
+            )}
+            <ErrorLine error={error} />
+          </div>
+        )}
+      </dialog>
     </article>
   );
 });
 
-/** Kart içindeki bir ticket: durum çipi (ticket sayfasına bağlı), kişi ve yönetici işlemleri. */
+/** Kart ayrıntısındaki bir ticket: durum çipi (ticket sayfasına bağlı), kişi ve yönetici işlemleri. */
 function TicketItem({ ticket: t, canEdit }: { ticket: StepTicket; canEdit: boolean }) {
   const { pending, error, act } = useAct();
   const [confirming, setConfirming] = useState(false);

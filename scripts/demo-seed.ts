@@ -31,7 +31,7 @@ import { runScheduledTick } from "../src/server/scheduler";
 import { rejectionQuota } from "../src/server/ticket-common";
 import { createSprint, startSprint } from "../src/server/sprints";
 import { createRequest, postRequestMessage } from "../src/server/ticket-requests";
-import { publishTickets, updateTicket } from "../src/server/tickets";
+import { publishTickets } from "../src/server/tickets";
 
 if (process.env.NODE_ENV === "production") {
   console.error("Demo verisi üretimde çalıştırılamaz (NODE_ENV=production).");
@@ -83,7 +83,6 @@ type AreaPlanDef = {
   description: string;
   goals: { title: string; requirements: string }[];
   steps: { title: string; goal: number }[];
-  tickets: string[];
 };
 
 /**
@@ -119,17 +118,6 @@ const AREA_DEFS: AreaPlanDef[] = [
       { title: "Performans ölçümü", goal: 1 },
       { title: "Erişilebilirlik denetimi", goal: 1 },
     ],
-    tickets: [
-      "Renk ve tipografi tokenlarını yaz",
-      "Düğme ve form bileşenlerini kodla",
-      "Ana sayfa hero bölümünü bitir",
-      "Giriş formunu doğrulamalarıyla yaz",
-      "Şifre sıfırlama sayfasını kur",
-      "Lighthouse raporunu çıkar",
-      "Görselleri sıkıştırıp tembel yükle",
-      "Klavye ile gezinmeyi test et",
-      "Koyu tema için renk planı çıkar",
-    ],
   },
   {
     name: "Demo · Mobil",
@@ -145,17 +133,6 @@ const AREA_DEFS: AreaPlanDef[] = [
       { title: "Çevrimdışı önbellek", goal: 1 },
       { title: "Mağaza hazırlığı", goal: 0 },
     ],
-    tickets: [
-      "Gezinme yapısını kur",
-      "Giriş ekranını tasarıma uydur",
-      "Profil ekranını bitir",
-      "Anlık bildirim izinlerini yaz",
-      "Bildirim ayarları ekranını kodla",
-      "Çevrimdışı önbellek şemasını çıkar",
-      "Eşitleme çakışmalarını ele al",
-      "Mağaza ekran görüntülerini hazırla",
-      "Uygulama simgesi varyantlarını dene",
-    ],
   },
   {
     name: "Demo · Tasarım",
@@ -170,17 +147,6 @@ const AREA_DEFS: AreaPlanDef[] = [
       { title: "Web arayüz kiti", goal: 1 },
       { title: "Mobil arayüz kiti", goal: 1 },
       { title: "Kullanılabilirlik testi", goal: 1 },
-    ],
-    tickets: [
-      "Logo varyantlarını çiz",
-      "Yazı tipi eşleşmelerini seç",
-      "İkon setini 24px ızgarada çiz",
-      "Web bileşen kitini Figma'da kur",
-      "Boş durum ve hata ekranlarını çiz",
-      "Mobil bileşen kitini hazırla",
-      "Karanlık tema ekranlarını çiz",
-      "Beş kişilik kullanılabilirlik testi yap",
-      "Marka rehberi PDF'ini derle",
     ],
   },
 ];
@@ -310,19 +276,14 @@ async function main(): Promise<void> {
     await approveRoadmap(db, admin, { roadmapId: must(rm, "Roadmap").id });
     const created: string[] = [];
     const used = new Map<number, number>();
-    for (const [i, lay] of LAYOUT.entries()) {
+    for (const lay of LAYOUT) {
       const k = used.get(lay.step) ?? 0;
       used.set(lay.step, k + 1);
       const [t] = await db.execute<{ id: string }>(
         sql`select id from tickets where roadmap_step_id = ${stepIds[lay.step] as string} and status <> 'cancelled' order by created_at, id offset ${k} limit 1`,
       ).then((r) => r.rows);
+      // Kart = ticket: ticket kartın adını ve açıklamasını taşır, ayrıca yeniden adlandırılmaz.
       const id = must(t, "Ticket").id;
-      const title = def.tickets[i] as string;
-      await updateTicket(db, mgr, {
-        ticketId: id,
-        title,
-        description: `${title} işini bitir ve kartın hedefine uygun şekilde teslim et.`,
-      });
       created.push(id);
     }
     ticketIds.push(created);

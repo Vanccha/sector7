@@ -1,9 +1,10 @@
 "use client";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { InstallButton } from "@/components/pwa/InstallButton";
 import { formatCount } from "./CountBadge";
+import { panelHref } from "./ExpandPanel";
 import { useCounts } from "./LiveCounts";
 import { SignOutButton } from "./SignOutButton";
 
@@ -60,15 +61,18 @@ function IconMenu() {
 /** ≤ 720px: sabit alt sekme çubuğu + "Menü" alt sayfası. Rozetler LiveCounts bağlamından gelir. */
 export function BottomNav({ name, roles, showAreas, isMainAdmin }: Props) {
   const path = usePathname();
+  const sp = useSearchParams();
+  const ac = path === "/" ? sp.get("ac") : null;
   const { messages, notifications } = useCounts();
   const [open, setOpen] = useState(false);
-  const [seenPath, setSeenPath] = useState(path);
+  const where = `${path}?${ac ?? ""}`;
+  const [seenPath, setSeenPath] = useState(where);
   const sheetRef = useRef<HTMLDivElement>(null);
   const menuBtn = useRef<HTMLButtonElement>(null);
 
   // Sayfa değişince alt sayfayı kapat.
-  if (seenPath !== path) {
-    setSeenPath(path);
+  if (seenPath !== where) {
+    setSeenPath(where);
     setOpen(false);
   }
 
@@ -103,7 +107,8 @@ export function BottomNav({ name, roles, showAreas, isMainAdmin }: Props) {
   }, [open]);
 
   const item = (href: string, label: string, icon: React.ReactNode, count = 0) => {
-    const active = href === "/" ? path === "/" : path.startsWith(href);
+    const panel = href.startsWith("/?ac=") ? href.slice(5) : null;
+    const active = panel ? ac === panel : href === "/" ? path === "/" && !ac : path.startsWith(href);
     return (
       <Link
         prefetch={false}
@@ -130,8 +135,8 @@ export function BottomNav({ name, roles, showAreas, isMainAdmin }: Props) {
     <>
       <nav className="bottom-nav" aria-label="Mobil gezinme">
         {item("/", "Ana sayfa", <IconHome />)}
-        {item("/ticketlarim", "Ticket'larım", <IconTicket />)}
-        {item("/mesajlar", "Mesajlar", <IconChat />, messages)}
+        {item(panelHref("ticketlar"), "Ticket'larım", <IconTicket />)}
+        {item(panelHref("mesajlar"), "Mesajlar", <IconChat />, messages)}
         {item("/bildirimler", "Bildirimler", <IconBell />, notifications)}
         <button
           ref={menuBtn}
@@ -164,7 +169,7 @@ export function BottomNav({ name, roles, showAreas, isMainAdmin }: Props) {
             <Link prefetch={false} href="/profil" className="menu-sheet__link" aria-current={path.startsWith("/profil") ? "page" : undefined}>
               Profil
             </Link>
-            <Link prefetch={false} href="/sema" className="menu-sheet__link" aria-current={path.startsWith("/sema") ? "page" : undefined}>
+            <Link prefetch={false} href={panelHref("sema")} className="menu-sheet__link" aria-current={ac === "sema" ? "page" : undefined}>
               Şema
             </Link>
             {showAreas && (
