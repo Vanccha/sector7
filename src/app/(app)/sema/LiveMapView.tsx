@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Dugum, NODE_SIZES } from "@/components/schema/Dugum";
 import { useLiveRefreshAll } from "@/components/plan/useLiveRefresh";
+import { useExpanded } from "@/components/shell/ExpandPanel";
 import type { LiveMap, LiveMapLink } from "@/lib/contracts/live-map";
 import { layoutLiveMap } from "@/lib/live-map-layout";
 import styles from "./sema.module.css";
@@ -36,7 +37,12 @@ function TicketList({ links }: { links: LiveMapLink[] }) {
   );
 }
 
+/** Kompakt (ana sayfa önizlemesi) tuval yüksekliği üst sınırı. */
+const COMPACT_H = 380;
+
 export function LiveMapView({ map }: { map: LiveMap }) {
+  // Ana sayfa panelinde kapalıyken kompakt: yalnız tuval, etkileşim yok (tıklama paneli büyütür).
+  const compact = !useExpanded();
   // Canlılık: tüm alanların ticket olayları / yeniden bağlanma (debounce, gizli sekmede bekler).
   useLiveRefreshAll();
 
@@ -99,7 +105,9 @@ export function LiveMapView({ map }: { map: LiveMap }) {
 
   const layout = useMemo(() => layoutLiveMap(map), [map]);
   // Kap genişliğine sığdır (büyütme yok, alt sınır 0.5; altında kaydırma).
-  const scale = clamp(width / layout.width, 0.5, 1);
+  const scale = compact
+    ? clamp(Math.min(width / layout.width, COMPACT_H / layout.height), 0.3, 1)
+    : clamp(width / layout.width, 0.5, 1);
   const pos = useMemo(() => {
     const m = new Map<string, { x: number; y: number }>();
     for (const a of layout.areas) m.set(`area:${a.id}`, a);
@@ -138,11 +146,13 @@ export function LiveMapView({ map }: { map: LiveMap }) {
   const activePeople = new Set(pairs.map((p) => p.userId));
 
   // Mobil liste: çalışan olan alanlar önde, boşlar en altta.
+  // Kompaktta yalnız çalışan olan ilk birkaç alan.
   const mobileAreas = useMemo(() => {
     const withWork = map.areas.filter((a) => pairs.some((p) => p.areaId === a.id));
+    if (compact) return withWork.slice(0, 3);
     const empty = map.areas.filter((a) => !pairs.some((p) => p.areaId === a.id));
     return [...withWork, ...empty];
-  }, [map.areas, pairs]);
+  }, [map.areas, pairs, compact]);
 
   const detailArea = detail?.kind === "area" ? areaById.get(detail.id) : undefined;
   const detailPerson = detail?.kind === "person" ? personById.get(detail.id) : undefined;
@@ -170,10 +180,14 @@ export function LiveMapView({ map }: { map: LiveMap }) {
       )}
 
       {/* Masaüstü */}
-      <div className={`page-split ${styles.desktop}`}>
+      <div className={`${compact ? "" : "page-split"} ${styles.desktop}`}>
         <div className="page-split__main">
           <div className={styles.scroller} ref={hostRef}>
-            <div className={styles.stage} style={{ width: layout.width * scale, height: layout.height * scale }}>
+            <div
+              className={styles.stage}
+              style={{ width: layout.width * scale, height: layout.height * scale, pointerEvents: compact ? "none" : undefined }}
+              inert={compact}
+            >
             <div
               className={styles.canvas}
               style={{ width: layout.width, height: layout.height, transform: `scale(${scale})` }}
@@ -282,6 +296,7 @@ export function LiveMapView({ map }: { map: LiveMap }) {
             </div>
           </div>
         </div>
+        {!compact && (
         <aside className={`page-split__side`} aria-label="Ayrıntı">
           <section className="cut-panel" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <h2 className="panel-h">{detailArea?.name ?? detailPerson?.name ?? "Ayrıntı"}</h2>
@@ -307,6 +322,7 @@ export function LiveMapView({ map }: { map: LiveMap }) {
             )}
           </section>
         </aside>
+        )}
       </div>
 
       {/* Mobil */}

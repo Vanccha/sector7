@@ -22,8 +22,8 @@ export default function manifest(): MetadataRoute.Manifest {
     ],
     shortcuts: [
       { name: "Kıvılcım çak", url: "/", icons: icon192 },
-      { name: "Ticket'larım", url: "/ticketlarim", icons: icon192 },
-      { name: "Mesajlar", url: "/mesajlar", icons: icon192 },
+      { name: "Ticket'larım", url: "/?ac=ticketlar", icons: icon192 },
+      { name: "Mesajlar", url: "/?ac=mesajlar", icons: icon192 },
     ],
   };
 }

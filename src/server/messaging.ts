@@ -1,5 +1,5 @@
 /** Mesajlaşma servisi: kanal listesi, kanal görünümü, sayfalama, mesaj gönderme, okundu işareti. */
-import { and, asc, desc, eq, inArray, max, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, max, ne, sql } from "drizzle-orm";
 import type { DB, DbOrTx } from "@/db";
 import { areas, channelReads, channels, messages, tickets, user } from "@/db/schema";
 import { audit } from "@/lib/audit";
@@ -45,7 +45,6 @@ import {
   type RequestDbRow,
 } from "./ticket-common";
 
-const TICKET_LIST_LIMIT = 50;
 const NEWER_LIMIT = 100;
 const MENTIONABLE_LIMIT = 200;
 const MENTION_CANDIDATE_LIMIT = 30;
@@ -94,41 +93,6 @@ function summaryOf(actor: Actor, ctx: ChannelContext, stats: ChannelStats | unde
   };
 }
 
-/** Aktörün görebildiği, mesajı olan ticket kanalları (son mesaj yeniden eskiye, en fazla 50). */
-async function visibleTicketChannels(db: DbOrTx, actor: Actor) {
-  const last = db
-    .select({ channelId: messages.channelId, lastAt: max(messages.createdAt).as("last_at") })
-    .from(messages)
-    .groupBy(messages.channelId)
-    .as("last_msg");
-  const visible = actor.isMainAdmin
-    ? undefined
-    : or(
-        eq(tickets.assigneeId, actor.id),
-        actor.managedAreaIds.length > 0 ? inArray(tickets.areaId, actor.managedAreaIds) : undefined,
-      );
-  const rows = await db
-    .select({
-      channel: channels,
-      ticket: {
-        id: tickets.id,
-        title: tickets.title,
-        areaId: tickets.areaId,
-        assigneeId: tickets.assigneeId,
-        status: tickets.status,
-      },
-      area: { id: areas.id, name: areas.name, archivedAt: areas.archivedAt },
-    })
-    .from(channels)
-    .innerJoin(tickets, eq(tickets.id, channels.ticketId))
-    .innerJoin(areas, eq(areas.id, tickets.areaId))
-    .innerJoin(last, eq(last.channelId, channels.id))
-    .where(and(eq(channels.kind, "ticket"), visible))
-    .orderBy(desc(last.lastAt), desc(channels.id))
-    .limit(TICKET_LIST_LIMIT);
-  return rows.filter((r) => canViewTicket(actor, r.ticket));
-}
-
 export async function listChannels(db: DB, actor: Actor | null): Promise<ChannelListView> {
   const a = requireActor(actor);
   const annChannel = await getAnnouncementChannel(db);
@@ -149,29 +113,25 @@ export async function listChannels(db: DB, actor: Actor | null): Promise<Channel
     return (x.area?.name ?? "").localeCompare(y.area?.name ?? "", "tr");
   });
 
-  const ticketRows = await visibleTicketChannels(db, a);
-  const ticketCtxs: ChannelContext[] = ticketRows.map((r) => ({ channel: r.channel, area: r.area, ticket: r.ticket }));
-
   const annCtx: ChannelContext = { channel: annChannel, area: null, ticket: null };
   const stats = await channelStats(
     db,
     a,
-    [annCtx, ...areaCtxs, ...ticketCtxs].map((c) => c.channel.id),
+    [annCtx, ...areaCtxs].map((c) => c.channel.id),
   );
   const mk = (c: ChannelContext) => summaryOf(a, c, stats.get(c.channel.id));
   const announcement = mk(annCtx);
   const areaList = areaCtxs.map(mk);
-  const ticketList = ticketCtxs.map(mk);
-  const totalUnread = [announcement, ...areaList, ...ticketList].reduce((n, c) => n + c.unread, 0);
-  return { announcement, areas: areaList, tickets: ticketList, totalUnread };
+  const totalUnread = [announcement, ...areaList].reduce((n, c) => n + c.unread, 0);
+  return { announcement, areas: areaList, totalUnread };
 }
 
 export async function unreadMessageCount(db: DB, actor: Actor | null): Promise<number> {
   const a = requireActor(actor);
   const ann = await getAnnouncementChannel(db);
   const areaChannels = await db.select({ id: channels.id }).from(channels).where(eq(channels.kind, "area"));
-  const ticketRows = await visibleTicketChannels(db, a);
-  const ids = [ann.id, ...areaChannels.map((c) => c.id), ...ticketRows.map((r) => r.channel.id)];
+  // Ticket konuşmaları burada sayılmaz: ticket sayfasında yaşar, yeni mesajı bildirim olarak gelir.
+  const ids = [ann.id, ...areaChannels.map((c) => c.id)];
   const stats = await channelStats(db, a, ids);
   let total = 0;
   for (const s of stats.values()) total += s.unread;
