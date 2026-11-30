@@ -332,3 +332,93 @@
     transition: outline-color 0.12s;
   }
 }
+
+/* Kart yüzü: yalnız ad + ticket sayısı; tıklayınca ayrıntı penceresi. */
+.cardFace {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 0;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  min-height: 44px;
+}
+.cardFace:hover .cardTitle {
+  color: var(--ac-hi);
+}
+.cardFace:focus-visible {
+  outline: 2px solid var(--ac-tx);
+  outline-offset: 4px;
+}
+.cardCount {
+  font-size: 13px;
+  color: var(--mut);
+  font-variant-numeric: tabular-nums;
+}
+.detail {
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100dvh - 48px);
+  padding: 0;
+  border: 1px solid var(--line2);
+  background: var(--panel2);
+  color: var(--tx);
+}
+.detail::backdrop {
+  background: rgb(0 0 0 / 0.6);
+}
+.detailBody {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
+}
+.detailHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.detailTitle {
+  margin: 0 0 4px;
+  font-size: 20px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.detailDesc {
+  margin: 0;
+  font-size: 15px;
+  color: var(--tx2);
+  white-space: pre-wrap;
+}
+.detailRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.detailSection {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--btn-line);
+}
+.copiesN {
+  min-width: 28px;
+  align-self: center;
+  text-align: center;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.detailMeta {
+  margin: 0;
+  font-size: 14px;
+}

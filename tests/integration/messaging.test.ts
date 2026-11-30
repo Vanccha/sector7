@@ -313,24 +313,22 @@ describe("okunmamış sayısı", () => {
     const list = await listChannels(db, c.member);
     expect(list.totalUnread).toBe(await unreadMessageCount(db, c.member));
     expect(list.totalUnread).toBe(
-      list.announcement.unread + list.areas.reduce((n, a) => n + a.unread, 0) + list.tickets.reduce((n, a) => n + a.unread, 0),
+      list.announcement.unread + list.areas.reduce((n, a) => n + a.unread, 0),
     );
     expect(list.announcement.unread).toBe(1);
     expect(list.areas.find((a) => a.id === area)!.unread).toBe(0); // kendi mesajı
-    expect(list.tickets.find((a) => a.id === channelId)!.unread).toBe(1);
-    expect(list.totalUnread).toBe(2);
+    // Ticket konuşması listede ve okunmamış sayısında yok (ticket sayfasında yaşar).
+    expect(list.totalUnread).toBe(1);
+    expect((await getChannelView(db, c.member, { channelId })).channel.unread).toBe(1);
   });
 
-  it("ticket kanalları listede yalnız mesajı varsa ve görebiliyorsa", async () => {
-    const { c, channelId, other } = await setupTicketChannel();
-    for (const who of [c.member, c.mgrA, c.admin]) expect((await listChannels(db, who)).tickets).toHaveLength(0);
+  it("ticket konuşmaları mesaj listesinde yer almaz", async () => {
+    const { c, channelId } = await setupTicketChannel();
     await sendMessage(db, c.member, { channelId, body: "merhaba" });
     for (const who of [c.member, c.mgrA, c.admin]) {
       const l = await listChannels(db, who);
-      expect(l.tickets.map((t) => t.id)).toEqual([channelId]);
+      expect([l.announcement.id, ...l.areas.map((a) => a.id)]).not.toContain(channelId);
     }
-    expect((await listChannels(db, other)).tickets).toHaveLength(0);
-    expect((await listChannels(db, c.mgrB)).tickets).toHaveLength(0);
   });
 });
 
